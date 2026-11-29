@@ -1,4 +1,5 @@
 // Grafo do acervo. Dado do curador e dos itens é de terceiros: só textContent, link só http(s).
+import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, lerRanking, notaTexto, pontosTexto, setaDe } from '/palco/ranking.js';
 const CORES = { nova: '#7FB2FF', em_teste: '#FFB547', forte: '#3EE68B', morta: '#6B6488' };
 const NOMES = { nova: 'nova', em_teste: 'em teste', forte: 'forte', morta: 'morta' };
 const EVENTOS = {
@@ -211,6 +212,120 @@ async function abrir(id) {
     p.append(rel);
   }
 }
+
+
+// ---- Ranking: lista ordenada acima do grafo. Clicar numa linha abre o mesmo detalhe do nó e mostra os
+// motivos dos membros. Enquanto a rota não existir no servidor (404) a seção fica escondida.
+let ranking = null, rankingExiste = true, pedidoFeito = false, avisoRanking = '';
+let geradoAntesDoPedido = null, viuAndamento = false, reaberto = true, pedidoEm = 0;
+const ESPERA_MAXIMA_MS = 15 * 60_000; // depois disso o pedido é dado por perdido, em vez de ficar preso
+const abertas = new Set();
+
+function linhaDoRanking(i, criterios) {
+  const li = el('li', 'rk-item' + (i.estado === 'morta' ? ' morta' : ''));
+  const b = el('button', 'rk-linha');
+  b.type = 'button';
+  const seta = setaDe(i.variacao);
+  const pos = el('span', 'rk-pos');
+  const marca = el('span', 'rk-seta mono ' + seta.classe, seta.texto);
+  marca.title = seta.leitura;
+  pos.append(el('strong', 'mono', String(i.posicao)), marca);
+  const meio = el('span', 'rk-meio');
+  const estado = el('span', 'rk-estado mono', NOMES[i.estado] ?? i.estado);
+  estado.style.setProperty('--cor', CORES[i.estado] ?? '#9A93B8');
+  meio.append(el('span', 'rk-titulo', i.titulo), estado);
+  b.append(pos, meio);
+  const resumo = el('p', 'rk-notas mono mudo');
+  for (const c of criterios) {
+    const v = i.criterios?.[c.chave];
+    const cel = el('span', 'rk-crit');
+    cel.title = `${c.nome}: ${notaTexto(v)} de 10 (peso ${c.peso})`;
+    const barra = el('i', 'rk-barra');
+    barra.style.setProperty('--v', String(fracaoDaNota(v)));
+    cel.append(el('span', 'mono', notaTexto(v)), barra);
+    b.append(cel);
+    resumo.append(el('span', null, `${c.nome} ${notaTexto(v)}`));
+  }
+  b.append(el('strong', 'rk-pontos mono', pontosTexto(i.pontos)));
+  const motivos = el('div', 'rk-motivos');
+  motivos.hidden = !abertas.has(i.ideiaId);
+  b.setAttribute('aria-expanded', String(!motivos.hidden));
+  motivos.append(resumo);
+  if (i.motivos?.length) {
+    const ul = el('ul');
+    for (const m of i.motivos) { const item = el('li'); item.append(el('span', 'mono mudo', m.membro), el('span', null, m.motivo)); ul.append(item); }
+    motivos.append(ul);
+  } else motivos.append(el('p', 'mudo', 'Sem motivos registrados.'));
+  b.onclick = () => {
+    const abre = motivos.hidden;
+    motivos.hidden = !abre;
+    b.setAttribute('aria-expanded', String(abre));
+    if (abre) abertas.add(i.ideiaId); else abertas.delete(i.ideiaId);
+    abrir(i.ideiaId);
+  };
+  li.append(b, motivos);
+  return li;
+}
+
+function desenharRanking() {
+  const secao = $('#ranking');
+  secao.hidden = !rankingExiste;
+  if (!rankingExiste) return;
+  const estado = ranking ? estadoDoRanking(ranking, { detalhe: true }) : 'Não consegui ler o ranking.';
+  const esperando = pedidoFeito && !(ranking?.gerando || ranking?.pendente);
+  $('#ranking-estado').textContent = avisoRanking || (esperando ? 'pedido feito · ' + estado : estado);
+  // Parado, o pedido pendente não anda sozinho: o botão é justamente o que reabre.
+  $('#ranquear').disabled = pedidoFeito || !!(ranking?.gerando || (ranking?.pendente && !ranking?.parado));
+  $('#ranking-estado').classList.toggle('erro', !avisoRanking && !!ranking?.parado && !ranking?.gerando);
+  const ideias = ranking?.ideias ?? [], criterios = ranking?.criterios ?? [];
+  const cab = $('#ranking-cab'), lista = $('#ranking-lista');
+  cab.hidden = lista.hidden = !ideias.length;
+  secao.style.setProperty('--n', String(criterios.length));
+  if (!ideias.length) { lista.replaceChildren(); return; }
+  cab.replaceChildren(el('span', 'mono mudo', '#'), el('span', 'mono mudo', 'ideia'), ...criterios.map((c) => {
+    const s = el('span', 'mono mudo rk-crit', c.nome);
+    s.title = `${c.nome} · peso ${c.peso}`;
+    s.append(el('i', null, '×' + c.peso));
+    return s;
+  }), el('span', 'mono mudo rk-pontos', 'pontos'));
+  lista.replaceChildren(...ideias.map((i) => linhaDoRanking(i, criterios)));
+}
+
+let relogioRanking = null;
+async function atualizarRanking() {
+  clearTimeout(relogioRanking);
+  if (!document.hidden) {
+    const r = await lerRanking();
+    rankingExiste = r.existe;
+    if (r.dados) {
+      if (pedidoFeito) {
+        if (!r.dados.parado) { reaberto = true; if (r.dados.pendente) viuAndamento = true; }
+        if (r.dados.gerando) viuAndamento = true;
+        let andamento = andamentoDoPedido(geradoAntesDoPedido, r.dados, viuAndamento, reaberto);
+        if (andamento === 'esperando' && Date.now() - pedidoEm > ESPERA_MAXIMA_MS) andamento = 'perdido';
+        if (andamento !== 'esperando') pedidoFeito = false;
+        if (andamento === 'falhou') avisoRanking = 'Não saiu ranking novo' + (r.dados.ultimaFalha?.motivo ? ': ' + r.dados.ultimaFalha.motivo : ': as IAs não deram notas válidas.') + ' Tente de novo.';
+        if (andamento === 'perdido') avisoRanking = 'O pedido não teve resposta em 15 minutos. Tente de novo.';
+      }
+      ranking = r.dados;
+    }
+    desenharRanking();
+  }
+  const rapido = rankingExiste && (pedidoFeito || ranking?.gerando || ranking?.pendente);
+  relogioRanking = setTimeout(atualizarRanking, rapido ? 5_000 : 60_000);
+}
+
+$('#ranquear').onclick = async () => {
+  avisoRanking = '';
+  let r;
+  try { r = await fetch('/api/ranking/refazer', { method: 'POST' }); } catch { r = null; }
+  if (r && (r.ok || r.status === 202)) { pedidoFeito = true; viuAndamento = false; reaberto = !ranking?.parado; pedidoEm = Date.now(); geradoAntesDoPedido = ranking?.geradoEm ?? null; }
+  else avisoRanking = 'Não deu para pedir o ranking' + (r ? `: ${(await r.json().catch(() => ({}))).erro ?? 'erro ' + r.status}` : ': sem conexão com o servidor.');
+  desenharRanking();
+  atualizarRanking();
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarRanking(); });
+atualizarRanking();
 
 document.querySelectorAll('input[name=estado]').forEach((i) => (i.onchange = () => {
   if (!cy) return;

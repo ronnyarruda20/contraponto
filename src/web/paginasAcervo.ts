@@ -11,7 +11,19 @@ const NOME_ESTADO: Record<EstadoIdeia, string> = { nova: 'nova', em_teste: 'em t
 export function paginaAcervo(): string {
   return layout('Acervo', html`
 ${topo('acervo')}
+<link rel="stylesheet" href="/palco/ranking.css">
 <main class="acervo">
+  <section class="vidro ranking" id="ranking" aria-label="Ranking das ideias" hidden>
+    <div class="rk-topo">
+      <h2>Ranking <span class="mudo">qual ideia tem mais potencial</span></h2>
+      <button type="button" class="botao-fantasma" id="ranquear">Ranquear agora</button>
+    </div>
+    <p class="mono mudo" id="ranking-estado" role="status" aria-live="polite"></p>
+    <div class="rk-rolagem">
+      <div class="rk-cab" id="ranking-cab" hidden></div>
+      <ol class="rk-lista" id="ranking-lista" hidden></ol>
+    </div>
+  </section>
   <section class="vidro mapa">
     <div class="filtros">${ESTADOS.map((e) => html`
       <label class="filtro" style="--cor:${COR_ESTADO[e]}"><input type="checkbox" name="estado" value="${e}"${e === 'morta' ? '' : html` checked`}> ${NOME_ESTADO[e]}</label>`)}

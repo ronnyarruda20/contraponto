@@ -5,6 +5,7 @@ import { criarPalco } from '/palco/motor.js';
 import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, filaTemConteudo, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
 import { calor, citados } from '/palco/texto.js';
 import { criarVoz } from '/palco/voz.js';
+import { estadoDoRanking, lerRanking, pontosTexto, primeiras, setaDe } from '/palco/ranking.js';
 
 const INTERVALO_SALAS_MS = 5_000;
 const INTERVALO_MONITOR_MS = 30_000;
@@ -289,6 +290,7 @@ async function lerFila() {
 function desenharFila() {
   const painel = $('#fila');
   painel.hidden = !filaTemConteudo(fila);
+  arrumarLateral();
   desenharEspera();
   if (painel.hidden) return;
   const e = estadoDaFila(fila);
@@ -347,6 +349,39 @@ setInterval(() => {
   desenharEspera();
 }, 1000);
 
+// ---- Ranking: as cinco ideias com mais potencial, num quadro acima do painel da fila. Some sem ranking.
+let ranking = null, rankingExiste = true, rankingLidoEm = 0;
+
+// A coluna da direita só existe quando há quadro do ranking ou painel da fila para mostrar.
+function arrumarLateral() { $('#lateral').hidden = $('#fila').hidden && $('#ranking-top').hidden; }
+
+function desenharTop() {
+  const quadro = $('#ranking-top'), ideias = primeiras(ranking, 5);
+  quadro.hidden = !ideias.length;
+  arrumarLateral();
+  if (quadro.hidden) return;
+  const ol = el('ol', 'rk-top');
+  for (const i of ideias) {
+    const li = el('li'), seta = setaDe(i.variacao);
+    const marca = el('span', 'rk-seta mono ' + seta.classe, seta.texto);
+    marca.title = seta.leitura;
+    li.append(el('strong', 'rk-pos mono', String(i.posicao)), el('span', 'rk-titulo', i.titulo), el('strong', 'rk-pontos mono', pontosTexto(i.pontos)), marca);
+    ol.append(li);
+  }
+  quadro.replaceChildren(el('h2', null, 'Ranking'), el('p', 'mono mudo', estadoDoRanking(ranking)), ol);
+}
+
+async function lerTop() {
+  if (document.hidden) return;
+  if (!rankingExiste && Date.now() - rankingLidoEm < 60_000) return;
+  rankingLidoEm = Date.now();
+  const r = await lerRanking();
+  rankingExiste = r.existe;
+  if (r.dados) ranking = r.dados;
+  else if (!r.existe) ranking = null;
+  desenharTop();
+}
+
 // ---- Faixa de estado: discreta, sempre visível.
 let monitor = null;
 const hhmm = (d) => d.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' });
@@ -375,10 +410,12 @@ async function lerMonitor() {
   desenharFaixa();
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { vigiar(); lerMonitor(); lerFila(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { vigiar(); lerMonitor(); lerFila(); lerTop(); } });
 setInterval(vigiar, INTERVALO_SALAS_MS);
 setInterval(lerFila, INTERVALO_SALAS_MS);
+setInterval(lerTop, INTERVALO_MONITOR_MS);
 lerFila();
+lerTop();
 setInterval(lerMonitor, INTERVALO_MONITOR_MS);
 vigiar();
 lerMonitor();

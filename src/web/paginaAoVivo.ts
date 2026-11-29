@@ -10,13 +10,17 @@ export function paginaAoVivo(): string {
   return layout('Ao vivo', html`
 <link rel="stylesheet" href="/palco/palco-vivo.css">
 <link rel="stylesheet" href="/palco/ao-vivo.css">
+<link rel="stylesheet" href="/palco/ranking.css">
 ${topo('aovivo')}
 <main class="aovivo" data-cores="${CORES.join(',')}">
   <div class="aovivo-area">
     <div class="mosaico" id="mosaico" aria-live="off"></div>
     <p class="aovivo-vazio" id="vazio">carregando…</p>
   </div>
-  <aside class="vidro fila" id="fila" aria-label="Fila de análise" hidden></aside>
+  <div class="lateral" id="lateral" hidden>
+    <aside class="vidro rk-quadro" id="ranking-top" aria-label="Ranking das ideias" hidden></aside>
+    <aside class="vidro fila" id="fila" aria-label="Fila de análise" hidden></aside>
+  </div>
 </main>
 <footer class="faixa-barra">
   <div class="faixa" id="faixa" aria-label="Estado do sistema"></div>

@@ -45,7 +45,10 @@ body.aovivo-corpo .topo { padding: 14px 28px; }
 .faixa-item.alerta strong { color: #FF4D6D; }
 
 /* Painel da fila: o que roda agora, a contagem, o que aguarda e o que acabou de sair. */
-.fila { width: clamp(280px, 24vw, 380px); min-height: 0; overflow: auto; padding: 16px 18px; display: grid; gap: 16px; align-content: start; }
+/* Coluna da direita: quadro do ranking em cima, painel da fila embaixo. */
+.lateral { width: clamp(280px, 24vw, 380px); min-height: 0; overflow: auto; display: grid; gap: 14px; align-content: start; }
+.lateral[hidden] { display: none; }
+.fila { min-height: 0; padding: 16px 18px; display: grid; gap: 16px; align-content: start; }
 .fila[hidden] { display: none; }
 .fila h2 { margin: 0; font-weight: 500; font-size: 18px; }
 .fila h3 { margin: 0 0 6px; font: 500 11px var(--mono); color: var(--mudo); text-transform: uppercase; letter-spacing: .12em; }
@@ -65,7 +68,7 @@ body.aovivo-corpo .topo { padding: 14px 28px; }
   body.aovivo-corpo { height: auto; overflow: auto; }
   .aovivo { grid-template-columns: minmax(0, 1fr); }
   .aovivo-area { min-height: 70vh; }
-  .fila { width: auto; }
+  .lateral { width: auto; overflow: visible; }
 }
 @media (max-width: 800px) {
   body.aovivo-corpo { height: auto; overflow: auto; }

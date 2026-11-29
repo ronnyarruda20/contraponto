@@ -1,0 +1,74 @@
+/* Ranking das ideias: lista na página do Acervo (.ranking) e quadro das cinco primeiras na tela Ao vivo
+   (.rk-quadro). Classes só com prefixo rk- ou .ranking. */
+
+/* A lista fica acima do grafo; o painel de detalhe acompanha as duas linhas. */
+.acervo > .ranking { grid-column: 1; }
+.acervo > .painel { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 12px; }
+.acervo:has(> .ranking[hidden]) > .painel { grid-row: auto; }
+@media (max-width: 900px) { .acervo > .painel { grid-column: 1; grid-row: auto; position: static; } }
+
+.ranking { padding: 18px 20px; display: grid; gap: 10px; min-width: 0; --n: 5; --colunas: 62px minmax(0, 1fr) repeat(var(--n), 78px) 64px; }
+.ranking[hidden] { display: none; }
+.rk-topo { display: flex; gap: 12px; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+.rk-topo h2 { margin: 0; font-weight: 500; font-size: 20px; }
+.rk-topo h2 .mudo { font-size: 13px; font-weight: 400; margin-left: 8px; }
+.ranking p { margin: 0; }
+
+.rk-cab, .rk-linha { display: grid; grid-template-columns: var(--colunas); gap: 0 10px; align-items: center; }
+/* O cabeçalho rola junto com a lista (fica preso no topo), para as colunas não desalinharem com a barra de rolagem. */
+.rk-rolagem { max-height: 52vh; overflow: auto; display: grid; gap: 6px; min-width: 0; }
+.rk-cab { position: sticky; top: 0; z-index: 1; padding: 6px 12px; font-size: 10px; text-transform: uppercase; letter-spacing: 0; background: var(--fundo-borda); border-radius: 8px; }
+.rk-cab[hidden], .rk-lista[hidden], .rk-motivos[hidden] { display: none; }
+.rk-cab .rk-crit { display: grid; gap: 1px; line-height: 1.15; overflow: hidden; text-overflow: ellipsis; }
+.rk-cab .rk-crit i { font-style: normal; opacity: .7; }
+.rk-cab .rk-pontos { text-align: right; font-size: 11px; font-weight: 400; }
+
+.rk-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rk-item { border-radius: 12px; background: rgba(255,255,255,.035); }
+.rk-linha { width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rk-linha:hover { background: var(--vidro-forte); }
+/* ideia que morreu depois do último ranking: segue na lista, esmaecida, até o próximo */
+.rk-item.morta .rk-linha { opacity: .45; }
+.rk-linha:focus-visible { outline: 2px solid #FFB547; outline-offset: 2px; }
+.rk-pos { display: flex; gap: 8px; align-items: baseline; }
+.rk-pos strong { font-size: 20px; font-weight: 500; min-width: 1.4em; }
+.rk-seta { font-size: 11px; white-space: nowrap; color: var(--mudo); }
+.rk-seta.subiu { color: #3EE68B; }
+.rk-seta.caiu { color: #FF4D6D; }
+.rk-seta.nova { color: #7FB2FF; }
+.rk-meio { display: grid; gap: 3px; min-width: 0; }
+.rk-titulo { font-size: 15px; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.rk-estado { justify-self: start; padding: 0 8px; border-radius: 999px; font-size: 11px; color: var(--escuro); background: var(--cor, #9A93B8); }
+.rk-linha .rk-crit { display: grid; gap: 4px; font-size: 13px; }
+.rk-barra { display: block; height: 4px; border-radius: 2px; background: rgba(255,255,255,.1); position: relative; overflow: hidden; }
+.rk-barra::after { content: ''; position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--v, 0)); border-radius: 2px;
+  background: linear-gradient(90deg, #FF6FA8, #FFB547 55%, #3EE68B); }
+.rk-pontos { text-align: right; font-size: 18px; font-weight: 500; }
+
+.rk-motivos { padding: 2px 14px 14px 84px; display: grid; gap: 8px; }
+.rk-notas { display: none; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; }
+.rk-motivos ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rk-motivos li { display: grid; gap: 2px; font-size: 14px; line-height: 1.4; }
+
+/* Tela estreita: as notas por critério saem da linha e aparecem ao abrir. */
+@media (max-width: 1100px) {
+  .ranking { --colunas: 56px minmax(0, 1fr) 60px; padding: 14px; }
+  .rk-cab .rk-crit, .rk-linha .rk-crit { display: none; }
+  .rk-notas { display: flex; }
+  .rk-motivos { padding-left: 14px; }
+  .rk-rolagem { max-height: none; overflow: visible; }
+  .rk-cab { position: static; }
+}
+
+/* Quadro da tela Ao vivo: as cinco primeiras. */
+.rk-quadro { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
+.rk-quadro[hidden] { display: none; }
+.rk-quadro h2 { margin: 0; font-weight: 500; font-size: 18px; }
+.rk-quadro p { margin: 0; font-size: 11px; }
+.rk-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.rk-top li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
+.rk-top .rk-pos { display: block; font-size: 16px; font-weight: 500; color: var(--mudo); }
+.rk-top .rk-titulo { font-size: 14px; }
+.rk-top .rk-pontos { font-size: 16px; }
+.rk-top .rk-seta { grid-column: 3; justify-self: end; }
+.rk-top li:first-child .rk-pos { color: #FFB547; }
