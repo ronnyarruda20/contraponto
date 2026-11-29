@@ -30,4 +30,10 @@ describe('lerConfig', () => {
     expect(c.cookieSeguro).toBe(false);
     expect(c.modelos).toEqual(['a', 'b']);
   });
+
+  it('ENTRADA_TOKEN é opcional, mas curto é recusado', () => {
+    expect(lerConfig(base).entradaToken).toBeNull();
+    expect(lerConfig({ ...base, ENTRADA_TOKEN: 't'.repeat(32) }).entradaToken).toBe('t'.repeat(32));
+    expect(() => lerConfig({ ...base, ENTRADA_TOKEN: 'curto' })).toThrow(/ENTRADA_TOKEN/);
+  });
 });

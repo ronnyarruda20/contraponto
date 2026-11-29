@@ -11,6 +11,7 @@
     "test": "vitest run",
     "senha": "tsx scripts/gerar-senha.ts",
     "preco": "tsx --env-file=.env scripts/preco.ts",
+    "contexto": "tsx --env-file=.env scripts/contexto.ts",
     "db:dev": "docker compose -f docker-compose.dev.yml up -d"
   },
   "dependencies": {
