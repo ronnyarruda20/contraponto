@@ -1,7 +1,7 @@
 // test/brainstorm.test.ts
 import { describe, expect, it } from 'vitest';
 import {
-  agrupar, apurar, descreverFios, lerDivergir, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto, type Candidata,
+  agrupar, apurar, descreverFios, lerDivergir, lerIguais, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto, type Candidata,
 } from '../src/rodada/brainstorm.js';
 
 const m = { nome: 'Cético', papel: 'pergunta quem paga' };
@@ -80,6 +80,31 @@ describe('votar e apurar', () => {
   it('sem nenhum voto legível, seguem as propostas novas com mais autores', () => {
     const cs = [cand('i7', [], 7), cand('c1', ['A']), cand('c2', ['A', 'B'])];
     expect(apurar(cs, [[], []], 5)).toEqual([{ chave: 'c2', votos: 0 }, { chave: 'c1', votos: 0 }]);
+  });
+
+  it('lê os grupos de iguais: só chaves válidas, sem repetir, grupo de pelo menos duas; campo ausente ou torto vira vazio', () => {
+    const validas = new Set(['c1', 'c2', 'c3']);
+    expect(lerIguais({ iguais: [['c1', 'c2', 'c1', 'zz'], ['c3'], 'c1', ['c2', 7, 'c3']] }, validas)).toEqual([['c1', 'c2'], ['c2', 'c3']]);
+    expect(lerIguais({ votos: ['c1'] }, validas)).toEqual([]);
+    expect(lerIguais({ iguais: 'c1' }, validas)).toEqual([]);
+  });
+
+  it('candidatas que a maioria apontou como a mesma ideia ocupam uma vaga só no debate', () => {
+    const cs = [cand('c1', ['A']), cand('c2', ['B']), cand('c3', ['C']), cand('c4', ['A'])];
+    const votos = [['c1', 'c2', 'c3'], ['c2', 'c3'], ['c1', 'c4']];
+    // Sem "iguais", c1 e c2 entram as duas.
+    expect(apurar(cs, votos, 3).map((x) => x.chave)).toEqual(['c1', 'c2', 'c3']);
+    // Dois de três dizem que c1 e c2 são a mesma: fica a mais votada (empate: a primeira da ordem) e a vaga vai para c4.
+    const iguais = [[['c1', 'c2']], [['c2', 'c1']], []];
+    expect(apurar(cs, votos, 3, iguais)).toEqual([{ chave: 'c1', votos: 2 }, { chave: 'c3', votos: 2 }, { chave: 'c4', votos: 1 }]);
+    // Um só dizendo não basta.
+    expect(apurar(cs, votos, 3, [[['c1', 'c2']], [], []]).map((x) => x.chave)).toEqual(['c1', 'c2', 'c3']);
+  });
+
+  it('num grupo de iguais com ideia do acervo, debate-se a do acervo, com os votos da mais votada', () => {
+    const cs = [cand('i7', [], 7), cand('c1', ['A']), cand('c2', ['B'])];
+    const iguais = [[['i7', 'c1']], [['c1', 'i7']]];
+    expect(apurar(cs, [['c1', 'c2'], ['c1']], 5, iguais)).toEqual([{ chave: 'i7', votos: 2 }, { chave: 'c2', votos: 1 }]);
   });
 });
 

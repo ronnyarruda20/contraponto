@@ -72,6 +72,20 @@ describe('validarCurador (sem banco)', () => {
     expect(t.operacoes).toHaveLength(1);
   });
 
+  it('ideia nova pode se ligar a outra criada depois na mesma resposta; chave de candidata e a própria ref não valem', () => {
+    const criar = (ref: string, titulo: string, relacoes: unknown[]) => ({ op: 'criar', ref, titulo, descricao: 'D', teste: 't', motivo: 'm', itens: [], relacoes });
+    const s = validarCurador({
+      relatorio: 'r',
+      operacoes: [
+        criar('n1', 'Primeira', [{ com: 'n2', tipo: 'apoia' }, { com: 'c7', tipo: 'apoia' }, { com: 'n1', tipo: 'apoia' }]),
+        criar('n2', 'Segunda', [{ com: 'n1', tipo: 'contradiz' }]),
+      ],
+    }, ideias, itens);
+    expect(s.operacoes[0]).toMatchObject({ ref: 'n1', relacoes: [{ com: 'n2', tipo: 'apoia' }] });
+    expect(s.operacoes[1]).toMatchObject({ ref: 'n2', relacoes: [{ com: 'n1', tipo: 'contradiz' }] });
+    expect(s.descartes).toEqual(['operação 0: relação com ideia desconhecida ignorada']);
+  });
+
   it('formato errado no topo lança', () => {
     expect(() => validarCurador({ operacoes: [] }, ideias, itens)).toThrow(/relatorio/);
     expect(() => validarCurador({ relatorio: 'r', operacoes: {} }, ideias, itens)).toThrow(/operacoes/);
@@ -144,5 +158,19 @@ describe('aplicarCurador (com banco)', () => {
     }, async (_tx, resultado) => { recebeu = resultado; throw new Error('falha no depois'); })).rejects.toThrow('falha no depois');
     expect(recebeu).toMatchObject({ contagens: { nasceram: 1, reforcadas: 1 }, destaques: [{ titulo: 'Nova 2' }] });
     expect(await conta()).toEqual(antes);
+  });
+
+  it('grava a relação entre duas ideias novas mesmo quando a apontada nasce depois', async () => {
+    const [{ id: rodada }] = await sql`INSERT INTO rodada (dia) VALUES ('2026-12-03') RETURNING id`;
+    await aplicarCurador(sql, Number(rodada), {
+      relatorio: 'r', descartes: [], destaques: [],
+      operacoes: [
+        { op: 'criar', ref: 'n1', titulo: 'Aponta para a frente', descricao: 'D', teste: 't', motivo: 'm', itens: [], relacoes: [{ com: 'n2', tipo: 'apoia' }] },
+        { op: 'criar', ref: 'n2', titulo: 'Nasce depois', descricao: 'D', teste: 't', motivo: 'm', itens: [], relacoes: [] },
+      ],
+    });
+    const rel = await sql`
+      SELECT a.titulo de, b.titulo para, r.tipo FROM ideia_relacao r JOIN ideia a ON a.id = r.de JOIN ideia b ON b.id = r.para WHERE r.rodada_id = ${rodada}`;
+    expect(rel.map((x) => ({ ...x }))).toEqual([{ de: 'Aponta para a frente', para: 'Nasce depois', tipo: 'apoia' }]);
   });
 });

@@ -8,7 +8,7 @@ import { chamarJSON, ErroJSON } from '../deepseek/json.js';
 import { escolherSufixo, novoSufixo } from '../motor/prompt.js';
 import type { Executor } from '../sala/executor.js';
 import {
-  agrupar, apurar, descreverCandidatas, lerDivergir, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto,
+  agrupar, apurar, descreverCandidatas, lerDivergir, lerIguais, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto,
   type Candidata, type Fio, type NotaMembro,
 } from './brainstorm.js';
 import { aplicarCurador, montarCurador, validarCurador, type Contagens } from './curador.js';
@@ -24,7 +24,8 @@ export type Rodada = {
 };
 
 const ZERO: Contagens = { nasceram: 0, reforcadas: 0, contestadas: 0, fundidas: 0, mudaram: 0, morreram: 0 };
-const MAX_ITENS_TRIAGEM = 400;
+/** O coletor traz cerca de 400 itens por dia; o que passa do teto não volta na rodada seguinte. */
+const MAX_ITENS_TRIAGEM = 800;
 const MAX_TENTATIVAS_DIA = 3;
 
 export function membrosRodada(modelo: string): NovoMembro[] {
@@ -145,9 +146,9 @@ export function criarRodadas(dep: {
     if (!candidatas.length) return encerrarVazia(id, 'O brainstorm não propôs nenhuma ideia hoje.');
     const chaves = new Set(candidatas.map((c) => c.chave));
     const sufVoto = escolherSufixo([descreverCandidatas(candidatas)], novoSufixo());
-    const votos = await cadaMembro(600, (m) => montarVoto(m, candidatas, ajustes.maxIdeiasDebate, ajustes.contextoDono, sufVoto), (d) => lerVoto(d, chaves, ajustes.maxIdeiasDebate));
+    const votos = await cadaMembro(600, (m) => montarVoto(m, candidatas, ajustes.maxIdeiasDebate, ajustes.contextoDono, sufVoto), (d) => ({ votos: lerVoto(d, chaves, ajustes.maxIdeiasDebate), iguais: lerIguais(d, chaves) }));
     await gravarCustoBs();
-    const escolhidas = apurar(candidatas, votos.map((v) => v.valor ?? []), ajustes.maxIdeiasDebate);
+    const escolhidas = apurar(candidatas, votos.map((v) => v.valor?.votos ?? []), ajustes.maxIdeiasDebate, votos.map((v) => v.valor?.iguais ?? []));
     if (!escolhidas.length) return encerrarVazia(id, 'Nenhuma ideia recebeu voto para debate hoje.');
 
     // ---- 3. Debater: uma sala por ideia, todas ao mesmo tempo (a fila do cliente segura o max_paralelo) ----
