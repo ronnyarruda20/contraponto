@@ -283,7 +283,21 @@ avaliador de STAR) treinando com histórias reais do autor. Uma gravação dela,
   com as mesmas regras de delimitação do §3.4.
 - **Servidor MCP:** chamar o Contraponto de um agente (Claude Code) com um modelo de sala e receber a síntese.
 
-## 9. Decisões em aberto
+## 9. Identidade visual — "Palco" (decidida em 29/11)
 
-- Identidade visual (próxima conversa).
+Escolhida entre três direções (Partitura, Palco, Editorial), cada uma desenhada com e sem o mapa.
+
+- **Fundo:** gradiente radial violeta-escuro (`#291750` no centro → `#0A0814` nas bordas). Superfícies em vidro:
+  branco a 6–8% com desfoque de fundo, cantos de 16–20 px, pílulas totalmente arredondadas.
+- **Tipografia:** Space Grotesk (títulos, falas, botões) · Geist Mono (números, tokens, custo, rótulos em caixa alta).
+- **Vozes:** cada membro tem uma cor viva (padrão: `#FFB547`, `#3EE6C4`, `#FF6FA8`; o dono `#A99BFF`), usada
+  no avatar, no nome, na borda do cartão de fala e nos nós do mapa.
+- **Quem fala:** avatar maior, contorno branco e brilho na cor da voz; os outros a 60% de opacidade.
+- **Fala atual:** cartão de vidro grande com borda na cor da voz e etiquetas do que ela acrescentou ao mapa
+  (*"+ apoia…"*); falas anteriores em lista compacta abaixo.
+- **Mapa:** nós translúcidos na cor do autor; assuntos como pílulas em gradiente rosa→laranja; arestas curvas,
+  `apoia` (`#3EE68B`) e `contradiz` (`#FF4D6D`) com brilho, `aprofunda` sólida suave, `responde` tracejada.
+- **Ação principal:** botão em gradiente rosa→laranja (`#FF6FA8` → `#FFB547`) com texto escuro.
+
+## 10. Decisões em aberto
 - Nomes exatos dos modelos da DeepSeek e preços vigentes: ler na conta antes do passo 2.
