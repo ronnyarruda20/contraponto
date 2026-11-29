@@ -1,7 +1,7 @@
 // test/brainstorm.test.ts
 import { describe, expect, it } from 'vitest';
 import {
-  agrupar, apurar, descreverFios, lerDivergir, lerIguais, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto, type Candidata,
+  agrupar, apurar, descreverFios, lerDivergir, lerIguais, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto, naoDebatidas, type Candidata,
 } from '../src/rodada/brainstorm.js';
 
 const m = { nome: 'Cético', papel: 'pergunta quem paga' };
@@ -105,6 +105,24 @@ describe('votar e apurar', () => {
     const cs = [cand('i7', [], 7), cand('c1', ['A']), cand('c2', ['B'])];
     const iguais = [[['i7', 'c1']], [['c1', 'i7']]];
     expect(apurar(cs, [['c1', 'c2'], ['c1']], 5, iguais)).toEqual([{ chave: 'i7', votos: 2 }, { chave: 'c2', votos: 1 }]);
+  });
+});
+
+describe('naoDebatidas', () => {
+  it('as novas fora do debate entram; as escolhidas e as do acervo nunca', () => {
+    const cs = [cand('i7', [], 7), cand('i8', [], 8), cand('c1', ['A']), cand('c2', ['B']), cand('c3', ['C'])];
+    expect(naoDebatidas(cs, ['c2', 'i7'], []).map((c) => c.chave)).toEqual(['c1', 'c3']);
+    expect(naoDebatidas(cs, ['c1', 'c2', 'c3'], [])).toEqual([]);
+  });
+
+  it('uma por grupo de iguais (a primeira da ordem); grupo com escolhida ou com ideia do acervo fica de fora', () => {
+    const cs = [cand('i7', [], 7), cand('c1', ['A']), cand('c2', ['B']), cand('c3', ['C']), cand('c4', ['A']), cand('c5', ['B']), cand('c6', ['C'])];
+    // Maioria (2 de 3): c2 = c3; c4 = c5 = c6; c1 = i7. Um só membro dizendo c3 = c6 não basta.
+    const iguais = [[['c3', 'c2'], ['c4', 'c5', 'c6'], ['c1', 'i7']], [['c2', 'c3'], ['c5', 'c6', 'c4'], ['i7', 'c1']], [['c3', 'c6']]];
+    expect(naoDebatidas(cs, [], iguais).map((c) => c.chave)).toEqual(['c2', 'c4']);
+    // c5 foi a debate: o grupo inteiro (c4, c5, c6) sai.
+    expect(naoDebatidas(cs, ['c5'], iguais).map((c) => c.chave)).toEqual(['c2']);
+    expect(naoDebatidas(cs, ['c5'], iguais)[0]).toEqual(cs[2]);
   });
 });
 

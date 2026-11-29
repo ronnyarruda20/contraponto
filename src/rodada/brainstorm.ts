@@ -136,14 +136,11 @@ export function lerIguais(dados: unknown, validas: Set<string>): string[][] {
 
 /**
  * `iguais` traz, por membro, os grupos que ele apontou como a mesma ideia. Um par só é fundido quando mais da metade
- * dos membros o apontou. De cada grupo fundido debate-se uma só: a do acervo, se houver; senão a mais votada.
+ * dos membros o apontou. Devolve a raiz do grupo de cada chave (chave que não é de candidata volta ela mesma).
  */
-export function apurar(candidatas: Candidata[], votos: string[][], max: number, iguais: string[][][] = []): { chave: string; votos: number }[] {
-  const conta = new Map<string, number>();
-  for (const v of votos) for (const k of v) conta.set(k, (conta.get(k) ?? 0) + 1);
-
+export function unirIguais(candidatas: Candidata[], iguais: string[][][]): (k: string) => string {
   const pai = new Map(candidatas.map((c) => [c.chave, c.chave]));
-  const raiz = (k: string): string => (pai.get(k) === k ? k : raiz(pai.get(k)!));
+  const raiz = (k: string): string => (pai.has(k) && pai.get(k) !== k ? raiz(pai.get(k)!) : k);
   const pares = new Map<string, number>();
   for (const grupos of iguais) {
     const doMembro = new Set<string>();
@@ -153,8 +150,19 @@ export function apurar(candidatas: Candidata[], votos: string[][], max: number, 
   for (const [p, n] of pares) {
     if (n * 2 <= iguais.length) continue;
     const [a, b] = p.split('\n');
-    pai.set(raiz(a), raiz(b));
+    const ra = raiz(a), rb = raiz(b);
+    if (ra !== rb) pai.set(ra, rb);
   }
+  return raiz;
+}
+
+/**
+ * De cada grupo fundido debate-se uma só: a do acervo, se houver; senão a mais votada (ver `unirIguais`).
+ */
+export function apurar(candidatas: Candidata[], votos: string[][], max: number, iguais: string[][][] = []): { chave: string; votos: number }[] {
+  const conta = new Map<string, number>();
+  for (const v of votos) for (const k of v) conta.set(k, (conta.get(k) ?? 0) + 1);
+  const raiz = unirIguais(candidatas, iguais);
 
   const ordenar = (lista: Candidata[]) =>
     lista
@@ -175,6 +183,23 @@ export function apurar(candidatas: Candidata[], votos: string[][], max: number, 
   // Nenhum voto legível: o dia não se perde, seguem as propostas novas.
   const base = votadas.length ? votadas : umaPorGrupo(ordenar(candidatas.filter((c) => c.ideiaId === null)));
   return base.slice(0, max).map((x) => ({ chave: x.c.chave, votos: x.v }));
+}
+
+/**
+ * Propostas novas que não foram a debate, para a fila de análise: uma por grupo de iguais (a primeira da ordem).
+ * Grupo com uma escolhida já foi debatido; grupo com ideia do acervo é essa ideia, que não volta como nova.
+ */
+export function naoDebatidas(candidatas: Candidata[], escolhidas: string[], iguais: string[][][]): Candidata[] {
+  const raiz = unirIguais(candidatas, iguais);
+  const fora = new Set([...escolhidas.map(raiz), ...candidatas.filter((c) => c.ideiaId !== null).map((c) => raiz(c.chave))]);
+  const saida: Candidata[] = [];
+  for (const c of candidatas) {
+    const r = raiz(c.chave);
+    if (c.ideiaId !== null || fora.has(r)) continue;
+    fora.add(r);
+    saida.push(c);
+  }
+  return saida;
 }
 
 export function montarNotas(m: Participante, fios: Fio[], debatidas: Candidata[], contexto: string, sufixo: string): Mensagem[] {
