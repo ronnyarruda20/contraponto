@@ -27,6 +27,16 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
   app.get('/entrar', (c) => c.html(paginaEntrar(c.req.query('erro') === '1')));
   app.route('/', rotas);
 
+  // Healthcheck do Docker: sem login e sem detalhe do erro.
+  app.get('/saude', async (c) => {
+    try {
+      await sql`SELECT 1`;
+      return c.json({ ok: true });
+    } catch {
+      return c.json({ ok: false }, 503);
+    }
+  });
+
   app.use('*', exigir);
 
   app.get('/', async (c) => c.html(paginaInicio(await repo.listarSalas(sql), cfg.modelos, (await repo.lerAjustes(sql)).rodadasPadrao)));
