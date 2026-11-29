@@ -54,7 +54,7 @@ propõem ideias de negócio às cegas, votam, debatem as cinco melhores ao mesmo
 | **Rodada diária (brainstorm)** | triagem dos itens do dia → propostas às cegas → voto → até 5 debates em paralelo → notas → curador |
 | **Acervo vivo** | grafo das ideias com estado, força, histórico e teste de uma semana; você registra o resultado do teste |
 | **Monitor do coletor** | saúde das fontes, itens recebidos e andamento da rodada, atualizado sozinho a cada 15 s |
-| **Operação pelo Claude (MCP)** | 22 ferramentas para criar salas, acompanhar a rodada e mudar ajustes a partir do Claude Code |
+| **Operação pelo Claude (MCP)** | 26 ferramentas para criar salas, pedir síntese, acompanhar a rodada e mudar ajustes a partir do Claude Code |
 | **Deploy automático** | push na `main` → testes → imagem → servidor, com volta sozinha para a versão anterior se a saúde falhar |
 
 **A primeira rodada real, em números** (29/11/2026, API da DeepSeek de verdade):
@@ -69,7 +69,7 @@ propõem ideias de negócio às cegas, votam, debatem as cinco melhores ao mesmo
 | Tempo total | 1 min 39 s |
 | Custo total | cerca de US$ 0,04 |
 
-A suíte tem **214 testes** e nenhum deles gasta crédito: o cliente da DeepSeek é testado contra um servidor falso local.
+A suíte tem **259 testes** e nenhum deles gasta crédito: o cliente da DeepSeek é testado contra um servidor falso local.
 
 ---
 
@@ -95,8 +95,8 @@ Cada uso é um **modelo de sala** (membros, modo de turno e rodadas já preenchi
 ## 💬 Como uma sala funciona
 
 > [!NOTE]
-> O diagrama mostra o desenho completo. **Funcionam hoje:** rodízio, você na sala, anti-eco e custo por fala.
-> **No roteiro:** modos moderador e todos de uma vez, mapa de ideias (cartógrafo), síntese e placar.
+> O diagrama mostra o desenho completo. **Funcionam hoje:** rodízio, você na sala, anti-eco, custo por fala, síntese, placar e exportação.
+> **No roteiro:** modos moderador e todos de uma vez e mapa de ideias (cartógrafo).
 
 ```mermaid
 flowchart LR
@@ -192,9 +192,10 @@ stateDiagram-v2
 ```
 
 O resultado que você registra ("conversei com 5, 2 pagariam") vale mais, na próxima rodada, do que qualquer item
-coletado. **Custo medido: cerca de US$ 0,04 por dia**, em 41 chamadas (1 triagem, 3 propostas, 3 votos,
-30 falas de debate, 3 notas e 1 curador). O preço da DeepSeek dobra no horário de pico, e o app já calcula
-cada fala com o fator da hora em que ela aconteceu.
+coletado. **Custo medido na primeira rodada: cerca de US$ 0,04**, em 41 chamadas (1 triagem, 3 propostas,
+3 votos, 30 falas de debate, 3 notas e 1 curador). Desde o Plano 7 cada debate também fecha com síntese e
+placar (4 chamadas a mais por debate, até 61 no dia); o custo com elas ainda não foi medido. O preço da
+DeepSeek dobra no horário de pico, e o app já calcula cada chamada com o fator da hora em que ela aconteceu.
 
 ### O monitor
 
@@ -346,12 +347,13 @@ Fumaça sem gastar crédito: `npm run fumaca:mcp`.
 - [x] Plano 5: monitor do coletor
 - [x] Plano 6: servidor MCP de operação
 - [x] Primeira rodada real em produção
+- [x] Plano 7: síntese, placar e exportação em Markdown
 
 **Depois**
 
 - [ ] Modos *moderador* e *todos de uma vez*
 - [ ] Biblioteca de personalidades, membros e modelos de sala
-- [ ] Síntese, placar e exportação em Markdown
+- [x] Síntese, placar e exportação em Markdown (Plano 7)
 - [ ] Mapa de ideias por sala (cartógrafo)
 - [ ] Página de gasto e saldo da conta
 - [ ] **Vitrine pública** em `/vitrine`: salas reais gravadas, tocadas como replay, sem nenhuma chamada à IA
