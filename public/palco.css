@@ -33,7 +33,8 @@ legend { font-weight: 500; margin-bottom: 6px; }
 .centro-texto { text-align: center; text-transform: uppercase; letter-spacing: .14em; margin: 0; }
 .titulo-sala { margin: 0; text-align: center; font-weight: 500; font-size: clamp(26px, 4vw, 36px); line-height: 1.15; }
 .palco { display: flex; gap: 28px; justify-content: center; align-items: flex-end; flex-wrap: wrap; padding: 12px 0; }
-.voz { display: grid; justify-items: center; gap: 4px; opacity: .6; transition: opacity .3s, transform .3s; }
+/* max-width: papel longo (os da rodada diária são uma frase) não pode alargar a voz a ponto de empilhar o palco. */
+.voz { display: grid; justify-items: center; gap: 4px; opacity: .6; transition: opacity .3s, transform .3s; max-width: 240px; text-align: center; }
 .voz .avatar { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font: 700 36px var(--sans); color: var(--escuro);
   background: linear-gradient(135deg, var(--cor), color-mix(in srgb, var(--cor) 25%, #1A1030)); transition: all .3s; }
 .voz.falando { opacity: 1; transform: translateY(-8px); }

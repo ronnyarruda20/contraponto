@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img alt="Estado: em desenho" src="https://img.shields.io/badge/estado-em%20desenho-FF6FA8?style=flat-square">
+  <img alt="Estado: em produção" src="https://img.shields.io/badge/estado-em%20produ%C3%A7%C3%A3o-3EE68B?style=flat-square">
   <img alt="Node 22" src="https://img.shields.io/badge/Node-22-3EE6C4?style=flat-square&logo=nodedotjs&logoColor=white">
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-A99BFF?style=flat-square&logo=typescript&logoColor=white">
   <img alt="Hono" src="https://img.shields.io/badge/Hono-4-FFB547?style=flat-square&logo=hono&logoColor=white">
@@ -16,18 +16,23 @@
 
 Você abre uma **sala**, coloca nela várias IAs (três por padrão, quantas quiser), cada uma com um **papel**
 e uma **personalidade**, e entrega um assunto. Elas **conversam entre si** no mesmo fio, concordam, rebatem,
-respondem umas às outras pelo nome, e você entra na conversa quando quiser. Ao lado do fio, um **mapa de
-ideias** mostra ao vivo onde a sala converge e onde diverge. Tudo roda com créditos da sua conta DeepSeek, e
-o gasto aparece em cada fala.
+respondem umas às outras pelo nome, e você entra na conversa quando quiser. Tudo roda com créditos da sua conta
+DeepSeek, e o gasto aparece em cada fala.
+
+Em cima da sala roda um **brainstorm diário automático**: um coletor de fora manda as notícias do dia, três IAs
+propõem ideias de negócio às cegas, votam, debatem as cinco melhores ao mesmo tempo e um curador atualiza um
+**acervo de ideias** que evolui de um dia para o outro.
 
 > [!NOTE]
-> **Estado do projeto:** desenho aprovado e planos de implementação escritos. **O código ainda não existe.**
-> Este README descreve o produto que está sendo construído; o [roteiro](#-roteiro) diz o que já está de pé.
+> **Estado do projeto:** em produção, auto-hospedado, com deploy automático a cada push na `main`.
+> É uma ferramenta pessoal de um usuário só, não um produto. Este README separa **o que funciona hoje** do que
+> ainda está no [roteiro](#-roteiro).
 
 ---
 
 ## Sumário
 
+- [O que está no ar hoje](#-o-que-está-no-ar-hoje)
 - [Para que serve](#-para-que-serve)
 - [Como uma sala funciona](#-como-uma-sala-funciona)
 - [Fase 1: a rodada diária e o acervo vivo](#-fase-1-a-rodada-diária-e-o-acervo-vivo)
@@ -41,7 +46,37 @@ o gasto aparece em cada fala.
 
 ---
 
+## 📍 O que está no ar hoje
+
+| Peça | O que faz |
+|---|---|
+| **Sala em rodízio** | várias IAs conversando no mesmo fio, ao vivo por SSE; você fala, chama alguém com `@Nome`, pausa, pula um membro ou encerra |
+| **Rodada diária (brainstorm)** | triagem dos itens do dia → propostas às cegas → voto → até 5 debates em paralelo → notas → curador |
+| **Acervo vivo** | grafo das ideias com estado, força, histórico e teste de uma semana; você registra o resultado do teste |
+| **Monitor do coletor** | saúde das fontes, itens recebidos e andamento da rodada, atualizado sozinho a cada 15 s |
+| **Operação pelo Claude (MCP)** | 22 ferramentas para criar salas, acompanhar a rodada e mudar ajustes a partir do Claude Code |
+| **Deploy automático** | push na `main` → testes → imagem → servidor, com volta sozinha para a versão anterior se a saúde falhar |
+
+**A primeira rodada real, em números** (29/11/2026, API da DeepSeek de verdade):
+
+| | |
+|---|---|
+| Itens recebidos do coletor | 696 |
+| Itens escolhidos na triagem | 12 |
+| Ideias propostas pelos três membros | 15 |
+| Debates em paralelo | 5, com 6 falas cada |
+| Ideias que entraram no acervo | 3 |
+| Tempo total | 1 min 39 s |
+| Custo total | cerca de US$ 0,04 |
+
+A suíte tem **214 testes** e nenhum deles gasta crédito: o cliente da DeepSeek é testado contra um servidor falso local.
+
+---
+
 ## 🎯 Para que serve
+
+> [!NOTE]
+> **No roteiro.** Hoje a sala é montada à mão (membros, papéis e rodadas). Os modelos prontos abaixo são o destino.
 
 Cada uso é um **modelo de sala** (membros, modo de turno e rodadas já preenchidos), não código à parte:
 
@@ -58,6 +93,10 @@ Cada uso é um **modelo de sala** (membros, modo de turno e rodadas já preenchi
 ---
 
 ## 💬 Como uma sala funciona
+
+> [!NOTE]
+> O diagrama mostra o desenho completo. **Funcionam hoje:** rodízio, você na sala, anti-eco e custo por fala.
+> **No roteiro:** modos moderador e todos de uma vez, mapa de ideias (cartógrafo), síntese e placar.
 
 ```mermaid
 flowchart LR
@@ -88,7 +127,7 @@ flowchart LR
 - **Custo visível:** tokens e dólares em cada fala, total no topo (*"US$ 0,042 · 18 falas"*). O custo é gravado
   na hora, então mudar a tabela de preços depois não reescreve o passado.
 
-### O mapa de ideias
+### O mapa de ideias (no roteiro)
 
 Depois de cada fala, um **cartógrafo** (chamada rápida e barata, fora da conversa) extrai de 1 a 3 ideias e as
 liga às que já existem:
@@ -106,25 +145,36 @@ Clicar num nó mostra a fala de origem. O botão **"aprofundem este"** devolve a
 
 ## 🌅 Fase 1: a rodada diária e o acervo vivo
 
-A primeira fase usa a sala como motor de uma **rodada automática por dia**. Um coletor externo envia itens
-(notícias, sinais, links), a sala do dia discute os melhores e um **curador** atualiza um acervo de ideias que
-evolui de um dia para o outro.
+A primeira fase usa a sala como motor de uma **rodada automática por dia**, em formato de brainstorm. Um coletor
+externo envia itens (notícias, sinais, links), três membros propõem e debatem ideias, e um **curador** atualiza
+um acervo que evolui de um dia para o outro.
 
 ```mermaid
 flowchart TD
     X([Coletor externo]) -- "POST /api/entrada/itens<br/>Bearer token" --> I[(Itens externos<br/>sem duplicata)]
     T([Agendador externo]) -- "POST /api/rodadas/diaria" --> TR
-    I --> TR[🔎 Triagem<br/>escolhe até 12]
-    TR --> SD{{Sala do dia<br/>2 rodadas}}
-    AC[(🧠 Acervo<br/>ideias abertas)] --> SD
-    SD --> CU[🧑‍⚖️ Curador]
+    I --> TR[🔎 Triagem<br/>escolhe até 12 itens]
+    AC[(🧠 Acervo<br/>ideias abertas)] --> DV
+    TR --> DV[💡 Divergir<br/>cada membro propõe até 5 ideias<br/>sem ver as dos outros]
+    DV --> VT[🗳️ Agrupar e votar<br/>repetidas ocupam uma vaga só]
+    VT --> DB{{Debater<br/>uma sala por ideia, até 5,<br/>todas ao mesmo tempo}}
+    DB --> NT[🔢 Convergir<br/>nota de 0 a 10 por membro]
+    NT --> CU[🧑‍⚖️ Curador]
     CU -- "criar · reforçar · contestar<br/>fundir · mudar estado" --> AC
     CU --> RL[☀️ Relatório da manhã]
     DN([Você]) -- "resultado do teste<br/>com gente real" --> AC
 ```
 
-Na sala do dia falam três membros: o **Caçador de oportunidade** (acha o dinheiro no sinal), o **Cético de
-mercado** (quem paga? já existe?) e o **Pragmático de execução** (quanto custa, quanto demora, qual o teste).
+Falam três membros: o **Caçador de oportunidade** (acha o dinheiro no sinal), o **Cético de mercado** (quem
+paga? já existe?) e o **Pragmático de execução** (quanto custa, quanto demora, qual o teste).
+
+- **Às cegas primeiro, debate depois.** Propor sem ver os outros evita que a primeira ideia ancore as demais.
+- **Uma rodada por dia.** Chamar de novo no mesmo dia não gasta nada; se a rodada falhar, dá para refazer até
+  3 vezes, e depois disso o sistema de fora avisa em vez de insistir.
+- **Acervo e relatório na mesma transação.** Ou o dia inteiro entra, ou nada entra: não existe acervo alterado
+  com rodada marcada como falha.
+- **Tudo que vem de fora é dado.** Itens, acervo, candidatas, falas e notas entram nos prompts entre marcadores
+  com sufixo aleatório, e a tela só escreve com `textContent`.
 
 Cada ideia do acervo tem um ciclo de vida e um **teste de uma semana que termina em gente real, nunca em código**:
 
@@ -141,11 +191,22 @@ stateDiagram-v2
 ```
 
 O resultado que você registra ("conversei com 5, 2 pagariam") vale mais, na próxima rodada, do que qualquer item
-coletado. **Custo esperado: centavos de dólar por dia** (1 triagem + 6 falas + 1 curador).
+coletado. **Custo medido: cerca de US$ 0,04 por dia**, em 41 chamadas (1 triagem, 3 propostas, 3 votos,
+30 falas de debate, 3 notas e 1 curador). O preço da DeepSeek dobra no horário de pico, e o app já calcula
+cada fala com o fator da hora em que ela aconteceu.
+
+### O monitor
+
+O coletor também manda, a cada 30 minutos, um retrato da própria saúde (`POST /api/entrada/estado`): quais
+fontes leram, quais falharam e quantos itens entraram. A tela `/monitor` junta isso ao andamento da rodada do
+dia e se atualiza sozinha. Um retrato parado há mais de 90 minutos aparece como atrasado.
 
 ---
 
 ## 🎭 Personalidades
+
+> [!NOTE]
+> Hoje papel e personalidade são texto livre em cada membro. A biblioteca pronta abaixo está no roteiro.
 
 O **papel** diz o que o membro sabe ("revisor de segurança Java", "dona de pet shop"). A **personalidade** diz
 como ele se comporta. As duas se combinam livremente.
@@ -235,9 +296,6 @@ flowchart LR
 
 ## 🚀 Rodar local
 
-> [!NOTE]
-> Estes passos passam a valer quando o Plano 1 estiver implementado.
-
 **Pré-requisitos:** Node 22, Docker e uma chave da [API da DeepSeek](https://platform.deepseek.com/).
 
 ```bash
@@ -274,12 +332,13 @@ Fumaça sem gastar crédito: `npm run fumaca:mcp`.
 **Fase 1**
 
 - [x] Especificação e identidade visual
-- [x] Plano 1: núcleo, sala em rodízio de ponta a ponta (escrito)
-- [x] Plano 2: rodada diária e acervo vivo (escrito)
-- [ ] Implementar o Plano 1: login, cliente DeepSeek, motor, sala ao vivo com SSE
-- [ ] Implementar o Plano 2: entrada de itens, triagem, curador, acervo
-- [ ] Plano 3: tela do acervo em grafo e registro do resultado de teste
-- [ ] Plano 4: produção (Dockerfile, compose com tetos)
+- [x] Plano 1: login, cliente DeepSeek, motor, sala em rodízio ao vivo com SSE
+- [x] Plano 2: entrada de itens, triagem, brainstorm diário, curador e acervo
+- [x] Plano 3: tela do acervo em grafo e registro do resultado de teste
+- [x] Plano 4: produção (imagem, compose com tetos, deploy automático com volta)
+- [x] Plano 5: monitor do coletor
+- [x] Plano 6: servidor MCP de operação
+- [x] Primeira rodada real em produção
 
 **Depois**
 
@@ -290,7 +349,7 @@ Fumaça sem gastar crédito: `npm run fumaca:mcp`.
 - [ ] Página de gasto e saldo da conta
 - [ ] **Vitrine pública** em `/vitrine`: salas reais gravadas, tocadas como replay, sem nenhuma chamada à IA
 - [ ] v2: o grafo guia a conversa (a sala se ramifica a partir dos nós que você clica)
-- [ ] Servidor MCP: chamar uma sala a partir de um agente e receber a síntese
+- [ ] Medir o brainstorm contra uma chamada única ao modelo forte sobre os mesmos itens
 
 ### Fora de escopo, de propósito
 
@@ -308,6 +367,7 @@ DeepSeek (o cliente fica isolado para permitir isso depois) · ferramentas para 
 | [Plano 2: rodada e acervo](docs/superpowers/plans/2026-11-29-plano-2-rodada-e-acervo.md) | entrada de itens, triagem, curador, acervo vivo |
 | [Plano 3: tela do acervo](docs/superpowers/plans/2026-11-29-plano-3-tela-do-acervo.md) | grafo das ideias, relatório da manhã, contexto do dono |
 | [Plano 4: produção](docs/superpowers/plans/2026-11-29-plano-4-producao.md) | imagem, compose com tetos, deploy e agendamento |
+| [Plano 5: monitor](docs/superpowers/plans/2026-11-29-plano-5-monitor.md) | retrato das fontes do coletor e tela de acompanhamento |
 | [Plano 6: MCP de operação](docs/superpowers/plans/2026-11-29-plano-6-mcp.md) | token de operador, rotas JSON e as ferramentas do Claude |
 | [Roteiro de implementação](docs/superpowers/roteiro.md) | ordem dos planos, portões e status (`bash docs/superpowers/status.sh`) |
 | [Produção](docs/producao.md) | subir no servidor, proxy reverso, atualizar e backup |
