@@ -38,9 +38,16 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
     return () => ouvintes.get(id)?.delete(fn);
   }
 
-  async function mudar(id: number, estado: EstadoSala, motivo: string | null = null) {
-    await repo.mudarEstado(sql, id, estado, motivo);
-    emitir(id, { tipo: 'estado', estado, motivo });
+  /** Só emite o evento se o estado mudou de fato (`encerrada` é terminal). */
+  async function mudar(id: number, estado: EstadoSala, motivo: string | null = null): Promise<boolean> {
+    const mudou = await repo.mudarEstado(sql, id, estado, motivo);
+    if (mudou) emitir(id, { tipo: 'estado', estado, motivo });
+    return mudou;
+  }
+
+  /** Dono encerrou ou pausou enquanto a chamada estava no ar? */
+  async function seguiRodando(id: number): Promise<boolean> {
+    return (await repo.lerSala(sql, id))?.estado === 'rodando';
   }
 
   async function umPasso(id: number): Promise<boolean> {
@@ -77,10 +84,13 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
       const motivo = e instanceof ErroDeepSeek ? AVISO[e.motivo] : `erro inesperado: ${(e as Error).message}`;
       fala = await repo.gravarFala(sql, { ...base, texto: '', estado: 'falhou', motivo });
       emitir(id, { tipo: 'fala', fala });
-      await mudar(id, 'pausada', motivo);
+      // Se o dono já pausou/encerrou, o estado dele prevalece.
+      if (await seguiRodando(id)) await mudar(id, 'pausada', motivo);
       return false;
     }
     emitir(id, { tipo: 'fala', fala });
+    // A fala atrasada fica registrada (foi paga), mas não mexe no estado que o dono escolheu.
+    if (!(await seguiRodando(id))) return false;
     const anteriores = falas.filter((f) => f.salaMembroId === m.id && f.estado === 'ok').map((f) => f.texto);
     if (emEco(fala.texto, anteriores, (await repo.lerAjustes(sql)).limiteEco)) {
       await mudar(id, 'pausada', `${m.nome} entrando em eco`);
@@ -109,8 +119,7 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
   return {
     ouvir,
     async iniciar(id: number) {
-      await mudar(id, 'rodando');
-      garantirLaco(id);
+      if (await mudar(id, 'rodando')) garantirLaco(id);
     },
     async pausar(id: number, motivo: string | null = 'pausada pelo dono') {
       await mudar(id, 'pausada', motivo);

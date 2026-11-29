@@ -49,4 +49,12 @@ describe('repositório', () => {
     await sql`INSERT INTO preco VALUES ('deepseek-flash', 3, 0.3, 4, now() - interval '1 day')`;
     expect(await repo.precoVigente(sql, 'deepseek-flash')).toEqual({ entrada: 3, entradaCache: 0.3, saida: 4 });
   });
+
+  it('encerrada é terminal: mudarEstado não a reabre e devolve false', async () => {
+    const id = await repo.criarSala(sql, { titulo: 'F', rodadas: 1, assuntos: [{ titulo: 'A', texto: 'a' }], membros: [membro('Um')] });
+    expect(await repo.mudarEstado(sql, id, 'encerrada')).toBe(true);
+    expect(await repo.mudarEstado(sql, id, 'pausada', 'x')).toBe(false);
+    expect(await repo.mudarEstado(sql, id, 'rodando')).toBe(false);
+    expect((await repo.lerSala(sql, id))!.estado).toBe('encerrada');
+  });
 });

@@ -100,4 +100,78 @@ describe('executor', () => {
     await ex.ocioso(id);
     expect((await repo.listarFalas(sql, id)).map((f) => f.estado)).toEqual(['cortada', 'ok']);
   });
+
+  function clienteTravado(texto: string, falha?: Error) {
+    let solta!: () => void;
+    const porta = new Promise<void>((r) => { solta = r; });
+    let chamadas = 0;
+    return {
+      get chamadas() { return chamadas; },
+      solta: () => solta(),
+      chamar: async (_p: Pedido): Promise<Resposta> => {
+        chamadas++;
+        await porta;
+        if (falha) throw falha;
+        return { texto, uso, cortada: false };
+      },
+    };
+  }
+  const esperar = async (cond: () => boolean) => { for (let i = 0; i < 400 && !cond(); i++) await new Promise((r) => setTimeout(r, 5)); };
+  const ECO = 'o desconto precisa aparecer no primeiro boleto do cliente';
+
+  it('encerrar com chamada no ar: fala atrasada é gravada e a sala continua encerrada (erro)', async () => {
+    const id = await novaSala(2);
+    const cli = clienteTravado('', new ErroDeepSeek('sem_saldo', '402', false));
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.iniciar(id);
+    await esperar(() => cli.chamadas === 1);
+    await ex.encerrar(id);
+    cli.solta();
+    await ex.ocioso(id);
+    expect((await repo.lerSala(sql, id))!.estado).toBe('encerrada');
+    expect((await repo.listarFalas(sql, id)).map((f) => f.estado)).toEqual(['falhou']);
+  });
+
+  it('encerrar com chamada no ar: eco tardio não tira a sala de encerrada', async () => {
+    const id = await novaSala(3, ['Um']);
+    const m = (await repo.lerSala(sql, id))!.membros[0].id;
+    await repo.gravarFala(sql, { salaId: id, autorTipo: 'membro', salaMembroId: m, texto: ECO, estado: 'ok', rodada: 1, extra: false, modelo: 'deepseek-flash', uso, custoUsd: 0 });
+    const cli = clienteTravado(ECO);
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.iniciar(id);
+    await esperar(() => cli.chamadas === 1);
+    await ex.encerrar(id);
+    cli.solta();
+    await ex.ocioso(id);
+    expect((await repo.lerSala(sql, id))!.estado).toBe('encerrada');
+    expect(await repo.listarFalas(sql, id)).toHaveLength(2);
+  });
+
+  it('pausar com chamada no ar: eco tardio não troca o motivo do dono', async () => {
+    const id = await novaSala(3, ['Um']);
+    const m = (await repo.lerSala(sql, id))!.membros[0].id;
+    await repo.gravarFala(sql, { salaId: id, autorTipo: 'membro', salaMembroId: m, texto: ECO, estado: 'ok', rodada: 1, extra: false, modelo: 'deepseek-flash', uso, custoUsd: 0 });
+    const cli = clienteTravado(ECO);
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.iniciar(id);
+    await esperar(() => cli.chamadas === 1);
+    await ex.pausar(id);
+    cli.solta();
+    await ex.ocioso(id);
+    const s = (await repo.lerSala(sql, id))!;
+    expect(s.estado).toBe('pausada');
+    expect(s.motivoPausa).toBe('pausada pelo dono');
+    expect(await repo.listarFalas(sql, id)).toHaveLength(2);
+  });
+
+  it('iniciar numa sala encerrada não faz nada', async () => {
+    const id = await novaSala(1);
+    const cli = clienteFalso(() => ({ texto: 'x', uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.encerrar(id);
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    expect((await repo.lerSala(sql, id))!.estado).toBe('encerrada');
+    expect(cli.pedidos).toHaveLength(0);
+  });
 });

@@ -112,11 +112,13 @@ export async function listarFalas(sql: Sql, salaId: number): Promise<FalaRegistr
   return linhas.map(paraRegistro);
 }
 
-export async function mudarEstado(sql: Sql, salaId: number, estado: EstadoSala, motivo: string | null = null): Promise<void> {
-  await sql`
+export async function mudarEstado(sql: Sql, salaId: number, estado: EstadoSala, motivo: string | null = null): Promise<boolean> {
+  // `encerrada` é terminal: nada a tira de lá.
+  const r = await sql`
     UPDATE sala SET estado = ${estado}, motivo_pausa = ${estado === 'pausada' ? motivo : null},
       encerrada_em = CASE WHEN ${estado} = 'encerrada' THEN now() ELSE encerrada_em END
-    WHERE id = ${salaId}`;
+    WHERE id = ${salaId} AND estado <> 'encerrada'`;
+  return r.count > 0;
 }
 
 export async function maisUmaRodada(sql: Sql, salaId: number): Promise<void> {
