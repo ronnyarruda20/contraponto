@@ -9,7 +9,7 @@ type Resultado = { assentos: Orbe[]; falante: Orbe | null; guias: string[] };
 type Disposicao = (n: number, l: number, a: number, o?: { grupos?: number[] }) => Resultado;
 
 const TAMANHOS = [2, 3, 5, 8, 9, 20, 21, 50];
-const CAIXAS: Record<string, [number, number]> = { larga: [1100, 440], estreita: [360, 300] };
+const CAIXAS: Record<string, [number, number]> = { larga: [1100, 440], baixa: [1180, 240], estreita: [360, 300] };
 
 describe.each(Object.entries(DISPOSICOES as Record<string, Disposicao>))('disposição %s', (_nome, disposicao) => {
   for (const n of TAMANHOS) for (const [caixa, [l, a]] of Object.entries(CAIXAS)) {

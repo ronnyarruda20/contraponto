@@ -37,7 +37,10 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
     corpo.append(no('i', 'orbe-luz'));
     b.append(corpo);
     palco.append(b);
-    orbes.set(m.id, { el: b, m, i });
+    // Sala pequena: o nome fica sob o assento, para duas vozes com a mesma inicial não se confundirem.
+    const rotulo = n <= 8 ? no('div', 'orbe-nome', m.nome) : null;
+    if (rotulo) palco.append(rotulo);
+    orbes.set(m.id, { el: b, m, i, rotulo });
   });
   const legenda = no('div', 'palco-legenda');
   const legNome = no('strong'), legPapel = no('span', 'mono');
@@ -74,6 +77,11 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
       }
       pos.set(id, alvo);
       colocar(o.el, alvo);
+      if (o.rotulo) {
+        o.rotulo.style.setProperty('--x', assento.x.toFixed(1));
+        o.rotulo.style.setProperty('--y', (assento.y + assento.d / 2 + 6).toFixed(1));
+        o.rotulo.classList.toggle('oculto', id === falante); // quem fala já tem a legenda com nome e papel
+      }
     }
     // Para onde cada um olha: o ponto de luz desloca na direção de quem fala.
     for (const [id, o] of orbes) {
