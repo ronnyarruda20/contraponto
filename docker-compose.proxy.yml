@@ -1,0 +1,16 @@
+# Para servidor onde o proxy reverso roda em contêiner (por exemplo, um Caddy num projeto Docker vizinho).
+# Tira a porta publicada no host e liga o app à rede do proxy, que chega nele por contraponto-app:3000.
+# Uso: docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d
+# REDE_PROXY no .env = nome da rede Docker do proxy (docker inspect <contêiner do proxy> mostra).
+services:
+  app:
+    container_name: contraponto-app
+    ports: !reset []
+    networks: [interna, saida, proxy]
+  db:
+    container_name: contraponto-db
+
+networks:
+  proxy:
+    external: true
+    name: ${REDE_PROXY:?defina REDE_PROXY no .env}
