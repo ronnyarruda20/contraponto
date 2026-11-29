@@ -1,6 +1,6 @@
 // Demonstração do palco: o app de verdade com uma DeepSeek falsa e três salas (3, 5 e 50 vozes), para
 // conferir o visual no navegador sem gastar crédito. Fica no ar até Ctrl+C.
-// Uso: npx tsx dev/palco-demo.ts   (Postgres de dev no ar; usa um banco próprio, contraponto_fumaca_palco)
+// Uso: npx tsx dev/palco-demo.ts   (Postgres de dev no ar; usa um banco próprio por porta, contraponto_fumaca_palco_<porta>)
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -8,12 +8,20 @@ import bcrypt from 'bcryptjs';
 import { conectar } from '../src/db/conexao.js';
 import { migrar } from '../src/db/migrar.js';
 
-const BANCO = 'contraponto_fumaca_palco';
 const RAIZ = process.env.PALCO_DEMO_PG ?? 'postgres://contraponto:contraponto@localhost:5433';
 const PORTA = Number(process.env.PALCO_DEMO_PORTA ?? 3210);
+// Um banco por porta: duas demos ao mesmo tempo (em portas diferentes) não apagam os dados uma da outra.
+const BANCO = `contraponto_fumaca_palco_${PORTA}`;
 const SENHA = 'palco';
 const TOKEN = 'p'.repeat(40);
 const ATRASO_MS = Number(process.env.PALCO_DEMO_ATRASO ?? 1800);
+
+// A porta é conferida ANTES de mexer no banco: o esquema é apagado e recriado logo abaixo.
+await new Promise<void>((ok) => {
+  const teste = createServer();
+  teste.once('error', () => { console.error(`A porta ${PORTA} já está em uso. Use PALCO_DEMO_PORTA=outra.`); process.exit(1); });
+  teste.listen(PORTA, () => teste.close(() => ok())); // sem endereço, igual ao servidor do app
+});
 
 const admin = conectar(`${RAIZ}/postgres`);
 if (!(await admin`SELECT 1 FROM pg_database WHERE datname = ${BANCO}`).length) await admin.unsafe(`CREATE DATABASE ${BANCO}`);
