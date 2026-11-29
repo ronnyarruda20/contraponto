@@ -33,20 +33,31 @@ export function clienteRodada(
     notaBrainstorm?: (membro: string, user: string) => unknown;
     /** Segura cada fala da sala até a promessa resolver (para o limite de tempo do consultar_sala). */
     segurarFala?: () => Promise<void>;
+    /** Resposta do ranking do acervo, por membro (padrão: 7 em tudo). Recebe os ids das ideias do prompt. Pode lançar ou demorar. */
+    ranking?: (membro: string, ids: number[], user: string) => unknown;
   } = {},
 ) {
   const chamadas = { triagem: 0, divergir: 0, votos: 0, falas: 0, notas: 0, curador: 0 };
   // À parte: os testes da rodada comparam `chamadas` inteiro.
   const sintese = { relator: 0, placar: 0 };
+  // Também à parte, pelo mesmo motivo.
+  const ranking = { chamadas: 0 };
   const uso = { entrada: 100, entradaCache: 0, saida: 50, raciocinio: 0 };
   const json = (d: unknown): Resposta => ({ texto: typeof d === 'string' ? d : JSON.stringify(d), uso, cortada: false });
   return {
     chamadas,
     sintese,
+    ranking,
     async chamar(p: Pedido): Promise<Resposta> {
       const sys = p.mensagens[0].content;
       const user = p.mensagens[1].content;
       const membro = sys.match(/Você é ([^:,]+)[:,]/)?.[1] ?? '';
+      if (sys.startsWith('Ranking do acervo')) {
+        ranking.chamadas++;
+        const ids = [...user.matchAll(/^\[ideia #(\d+) /gm)].map((m) => Number(m[1]));
+        if (op.ranking) return json(await op.ranking(membro, ids, user));
+        return json({ notas: ids.map((ideia) => ({ ideia, pagador: 7, tamanho: 7, diferencial: 7, teste: 7, encaixe: 7, motivo: `nota de ${membro}` })) });
+      }
       if (sys.startsWith('Você faz a triagem')) {
         chamadas.triagem++;
         const ids = [...user.matchAll(/^#(\d+) \|/gm)].map((m) => Number(m[1]));

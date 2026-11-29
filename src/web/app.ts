@@ -14,6 +14,7 @@ import { custoSinteses, lerEstadoSintese } from '../db/sintese.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import { gravarEstado, validarEstado } from '../externo/estado.js';
 import type { Fila } from '../fila/fila.js';
+import { lerEstadoRanking, pedirRanking, topRanking } from '../ranking/ranking.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
 import { gravarAjustes, gravarAjustesFila, lerAjustesFila, lerTodosAjustes, MAX_CONTEXTO, prender, prenderFila, validarAjustes } from './ajustes.js';
@@ -101,7 +102,8 @@ export function criarApp(dep: {
 
   app.get('/api/rodadas/ultima', async (c) => {
     const r = await rodadas.ultima();
-    return r ? c.json(r) : c.json({ erro: 'nenhuma rodada ainda' }, 404);
+    // `ranking`: as 3 primeiras do último ranking pronto, para o relatório da manhã (null se nunca houve).
+    return r ? c.json({ ...r, ranking: await topRanking(sql) }) : c.json({ erro: 'nenhuma rodada ainda' }, 404);
   });
 
   app.use('*', exigir);
@@ -292,6 +294,12 @@ export function criarApp(dep: {
 
   app.get('/api/diagnostico', async (c) => c.json(await lerDiagnostico(sql, deepseekEmUso())));
   app.get('/api/fila', async (c) => (dep.fila ? c.json(await dep.fila.estado()) : c.json({ erro: 'fila de análise indisponível neste servidor' }, 503)));
+  app.get('/api/ranking', async (c) => c.json(await lerEstadoRanking(sql)));
+  // Só grava o pedido: quem gera é o tick do servidor (src/ranking/ranking.ts), um por vez.
+  app.post('/api/ranking/refazer', async (c) => {
+    await pedirRanking(sql, 'manual');
+    return c.json({ pedido: true }, 202);
+  });
 
   app.get('/api/ajustes', async (c) => c.json(await lerTodosAjustes(sql)));
   app.put('/api/ajustes', bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.json({ erro: 'corpo grande demais' }, 413) }), async (c) => {

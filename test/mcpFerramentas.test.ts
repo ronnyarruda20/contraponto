@@ -199,7 +199,7 @@ describe('rodada diária e acervo', () => {
 
 describe('diagnóstico e configuração', () => {
   it('saude e diagnostico', async () => {
-    expect(await ok('saude')).toEqual({ app: 'no ar', banco: 'respondendo', migracoes: ['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql', '004_sintese.sql', '005_fila.sql'] });
+    expect(await ok('saude')).toEqual({ app: 'no ar', banco: 'respondendo', migracoes: ['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql', '004_sintese.sql', '005_fila.sql', '006_ranking.sql'] });
     const d = await ok('diagnostico');
     expect(d.deepseekEmUso).toBe(1);
     expect(d).toHaveProperty('salas.rodando');

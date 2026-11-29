@@ -9,7 +9,7 @@ afterAll(() => sql.end());
 describe('migrar', () => {
   it('aplica 001 num banco vazio e não reaplica', async () => {
     await sql.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    expect(await migrar(sql)).toEqual(['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql', '004_sintese.sql', '005_fila.sql']);
+    expect(await migrar(sql)).toEqual(['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql', '004_sintese.sql', '005_fila.sql', '006_ranking.sql']);
     expect(await migrar(sql)).toEqual([]);
     const [a] = await sql`SELECT valor FROM ajuste WHERE chave = 'max_paralelo'`;
     expect(a.valor).toBe('3');
