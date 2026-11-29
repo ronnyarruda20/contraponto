@@ -79,6 +79,9 @@
 .cena[data-disposicao="mesa"] > .fala-atual p.texto { font-size: 17px; }
 .cena[data-disposicao="mesa"] .palco-legenda span, .cena[data-disposicao="constelacao"] .palco-legenda span { display: none; }
 
+/* título da sala: era até 36 px no palco.css; o Ronny pediu menor */
+.titulo-sala { font-size: clamp(20px, 2.3vw, 26px); line-height: 1.2; }
+
 /* fala que nasce (o texto era 22 px no palco.css; o Ronny pediu um pouco menor) */
 .fala-atual p.texto { font-size: 19px; line-height: 1.5; }
 .fala-atual .pal { opacity: .12; transition: opacity .25s; }

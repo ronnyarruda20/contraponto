@@ -55,7 +55,7 @@
 :root[data-tema="comando"] .vidro { border-radius: 6px; backdrop-filter: none; box-shadow: inset 0 0 0 1px rgba(56,225,255,.05); }
 :root[data-tema="comando"] :is(.botao, .botao-fantasma, .pilula, .nav, .palco-modelos, .palco-modelos button, .som, .tela-selo, .fila-nota, .compositor, input, textarea, select) { border-radius: 4px; }
 :root[data-tema="comando"] :is(.marca, .tela-titulo, .fila h2, .fila-contagem) { font-family: var(--mono); letter-spacing: .02em; }
-:root[data-tema="comando"] .titulo-sala { font-family: var(--mono); font-size: clamp(20px, 2.6vw, 28px); letter-spacing: .01em; }
+:root[data-tema="comando"] .titulo-sala { font-family: var(--mono); font-size: clamp(18px, 1.9vw, 22px); letter-spacing: .01em; }
 :root[data-tema="comando"] .orbe-corpo { background: #071320; color: var(--cor); font-family: var(--mono); animation: none;
   box-shadow: inset 0 0 0 4px var(--cor), inset 0 0 22px color-mix(in srgb, var(--cor) 35%, transparent); }
 :root[data-tema="comando"] .orbe-luz { display: none; }
