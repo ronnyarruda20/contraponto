@@ -52,4 +52,35 @@ describe('login', () => {
     t = 3_600_001;
     expect((await entrar(a, 'certa')).status).toBe(303);
   });
+
+  it('IP é o último X-Forwarded-For: trocar a primeira entrada não burla o limite', async () => {
+    const a = app();
+    const xff = (primeiro: string) => ({ 'x-forwarded-for': `${primeiro}, 1.1.1.1` });
+    for (let i = 0; i < 5; i++) {
+      const r = await a.request('/entrar', { method: 'POST', body: new URLSearchParams({ senha: 'errada' }), headers: xff(`9.9.9.${i}`) });
+      expect(r.headers.get('location')).toBe('/entrar?erro=1');
+    }
+    const r = await a.request('/entrar', { method: 'POST', body: new URLSearchParams({ senha: 'certa' }), headers: xff('9.9.9.99') });
+    expect(r.status).toBe(429);
+  });
+
+  it('tentativas concorrentes não furam o limite', async () => {
+    const a = app();
+    const rs = await Promise.all(Array.from({ length: 6 }, () => entrar(a, 'errada')));
+    const erradas = rs.filter((r) => r.status === 303 && r.headers.get('location') === '/entrar?erro=1');
+    const bloqueadas = rs.filter((r) => r.status === 429);
+    expect(erradas).toHaveLength(5);
+    expect(bloqueadas.length).toBeGreaterThanOrEqual(1);
+    expect((await entrar(a, 'certa')).status).toBe(429);
+  });
+
+  it('login certo após 4 erros funciona e zera o contador', async () => {
+    const a = app();
+    for (let i = 0; i < 4; i++) await entrar(a, 'errada');
+    const r = await entrar(a, 'certa');
+    expect(r.status).toBe(303);
+    expect(r.headers.get('location')).toBe('/');
+    for (let i = 0; i < 5; i++) expect((await entrar(a, 'errada')).headers.get('location')).toBe('/entrar?erro=1');
+    expect((await entrar(a, 'certa')).status).toBe(429);
+  });
 });
