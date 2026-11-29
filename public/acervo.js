@@ -1,5 +1,5 @@
 // Grafo do acervo. Dado do curador e dos itens é de terceiros: só textContent, link só http(s).
-import { estadoDoRanking, fracaoDaNota, lerRanking, notaTexto, pontosTexto, setaDe } from '/palco/ranking.js';
+import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, lerRanking, notaTexto, pontosTexto, setaDe } from '/palco/ranking.js';
 const CORES = { nova: '#7FB2FF', em_teste: '#FFB547', forte: '#3EE68B', morta: '#6B6488' };
 const NOMES = { nova: 'nova', em_teste: 'em teste', forte: 'forte', morta: 'morta' };
 const EVENTOS = {
@@ -217,6 +217,7 @@ async function abrir(id) {
 // ---- Ranking: lista ordenada acima do grafo. Clicar numa linha abre o mesmo detalhe do nó e mostra os
 // motivos dos membros. Enquanto a rota não existir no servidor (404) a seção fica escondida.
 let ranking = null, rankingExiste = true, pedidoFeito = false, avisoRanking = '';
+let geradoAntesDoPedido = null, viuAndamento = false;
 const abertas = new Set();
 
 function linhaDoRanking(i, criterios) {
@@ -294,9 +295,12 @@ async function atualizarRanking() {
     const r = await lerRanking();
     rankingExiste = r.existe;
     if (r.dados) {
-      // O pedido se cumpre quando chega um ranking mais novo que o que estava na tela.
-      if (pedidoFeito && ranking && r.dados.geradoEm !== ranking.geradoEm) pedidoFeito = false;
-      if (pedidoFeito && !ranking && r.dados.estado === 'pronto' && !r.dados.gerando && !r.dados.pendente) pedidoFeito = false;
+      if (pedidoFeito) {
+        if (r.dados.gerando || r.dados.pendente) viuAndamento = true;
+        const andamento = andamentoDoPedido(geradoAntesDoPedido, r.dados, viuAndamento);
+        if (andamento !== 'esperando') pedidoFeito = false;
+        if (andamento === 'falhou') avisoRanking = 'Não saiu ranking novo: as IAs não deram notas válidas. Tente de novo.';
+      }
       ranking = r.dados;
     }
     desenharRanking();
@@ -309,7 +313,7 @@ $('#ranquear').onclick = async () => {
   avisoRanking = '';
   let r;
   try { r = await fetch('/api/ranking/refazer', { method: 'POST' }); } catch { r = null; }
-  if (r && (r.ok || r.status === 202)) pedidoFeito = true;
+  if (r && (r.ok || r.status === 202)) { pedidoFeito = true; viuAndamento = false; geradoAntesDoPedido = ranking?.geradoEm ?? null; }
   else avisoRanking = 'Não deu para pedir o ranking' + (r ? `: ${(await r.json().catch(() => ({}))).erro ?? 'erro ' + r.status}` : ': sem conexão com o servidor.');
   desenharRanking();
   atualizarRanking();

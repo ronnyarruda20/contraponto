@@ -3,7 +3,7 @@ import type { Sql } from '../src/db/conexao.js';
 import { appDeTeste } from './ajuda/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
 // @ts-expect-error módulo de navegador, sem tipos
-import { estadoDoRanking, fracaoDaNota, notaTexto, pontosTexto, primeiras, quandoGerado, setaDe } from '../public/palco/ranking.js';
+import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, notaTexto, pontosTexto, primeiras, quandoGerado, setaDe } from '../public/palco/ranking.js';
 
 const base = { estado: 'pronto', geradoEm: '2026-11-30T04:33:10.000Z', origem: 'rodada', gerando: false, pendente: false, criterios: [], ideias: [] };
 
@@ -45,6 +45,21 @@ describe('ranking: textos da tela', () => {
     const vazio = { ...base, estado: 'vazio', geradoEm: null, origem: null };
     expect(estadoDoRanking(vazio)).toBe('Ainda não há ranking: ele sai depois da próxima rodada diária.');
     expect(estadoDoRanking({ ...vazio, gerando: true })).toBe('ranqueando agora…');
+  });
+
+  it('pedido de ranquear: espera enquanto pendente ou gerando, cumpre com ranking novo, falha se o andamento acaba sem um', () => {
+    const antes = base.geradoEm;
+    expect(andamentoDoPedido(antes, null, false)).toBe('esperando');
+    // logo depois do clique o servidor ainda não marcou nada
+    expect(andamentoDoPedido(antes, base, false)).toBe('esperando');
+    expect(andamentoDoPedido(antes, { ...base, pendente: true }, true)).toBe('esperando');
+    expect(andamentoDoPedido(antes, { ...base, gerando: true }, true)).toBe('esperando');
+    expect(andamentoDoPedido(antes, { ...base, geradoEm: '2026-11-30T05:00:00.000Z' }, true)).toBe('cumprido');
+    // as IAs falharam: pendente e gerando voltaram a false e o ranking é o mesmo de antes
+    expect(andamentoDoPedido(antes, base, true)).toBe('falhou');
+    // primeiro ranking da vida
+    expect(andamentoDoPedido(null, { ...base, estado: 'vazio', geradoEm: null }, true)).toBe('falhou');
+    expect(andamentoDoPedido(null, base, false)).toBe('cumprido');
   });
 
   it('primeiras: só as que têm pontos, na ordem em que vieram', () => {

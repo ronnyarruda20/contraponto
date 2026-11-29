@@ -40,6 +40,16 @@ export function estadoDoRanking(r) {
   return partes.join(' · ');
 }
 
+// O que aconteceu com um pedido de "ranquear agora". O servidor não gera na hora: um relógio pega o pedido e
+// espera a rodada e a fila pararem, então `pendente` pode durar minutos. Se as IAs falharem, `geradoEm` não
+// muda nunca: o pedido acaba quando `pendente` e `gerando` voltam a false depois de terem sido true.
+export function andamentoDoPedido(geradoEmAntes, r, viuAndamento) {
+  if (!r) return 'esperando';
+  if (r.geradoEm && r.geradoEm !== geradoEmAntes) return 'cumprido';
+  if (r.gerando || r.pendente) return 'esperando';
+  return viuAndamento ? 'falhou' : 'esperando';
+}
+
 // As primeiras `n` com pontos, para o quadro da tela Ao vivo.
 export const primeiras = (r, n = 5) => (r?.ideias ?? []).filter((i) => i.pontos != null).slice(0, n);
 
