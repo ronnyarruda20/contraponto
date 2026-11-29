@@ -289,5 +289,10 @@ DeepSeek (o cliente fica isolado para permitir isso depois) · ferramentas para 
 | [Especificação](docs/superpowers/specs/2026-11-29-contraponto-design.md) | o desenho completo: conceitos, tabelas, erros, testes, visual |
 | [Plano 1: núcleo](docs/superpowers/plans/2026-11-29-plano-1-nucleo.md) | sala em rodízio de ponta a ponta, tarefa por tarefa |
 | [Plano 2: rodada e acervo](docs/superpowers/plans/2026-11-29-plano-2-rodada-e-acervo.md) | entrada de itens, triagem, curador, acervo vivo |
+| [Plano 3: tela do acervo](docs/superpowers/plans/2026-11-29-plano-3-tela-do-acervo.md) | grafo das ideias, relatório da manhã, contexto do dono |
+| [Plano 4: produção](docs/superpowers/plans/2026-11-29-plano-4-producao.md) | imagem, compose com tetos, deploy e agendamento |
+| [Roteiro de implementação](docs/superpowers/roteiro.md) | ordem dos planos, portões e status (`bash docs/superpowers/status.sh`) |
+| [Produção](docs/producao.md) | subir no servidor, proxy reverso, atualizar e backup |
+| [Agendamento](docs/agendamento.md) | contrato para o sistema de fora: itens, rodada diária e relatório |
 
 <p align="center"><sub>Feito para pensar melhor discutindo, inclusive consigo mesmo.</sub></p>
