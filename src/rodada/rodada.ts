@@ -102,10 +102,11 @@ export function criarRodadas(dep: {
 
   async function processar(id: number) {
     // ---- Triagem ----
-    const [prev] = await sql`SELECT max(criada_em) m FROM rodada WHERE id <> ${id} AND estado <> 'falhou'`;
+    // A comparação fica toda no banco: passar o horário pelo JavaScript corta os microssegundos, e um item
+    // recebido no mesmo milissegundo, antes da rodada anterior nascer, seria contado de novo.
     const itens = await sql`
       SELECT id, fonte, tema, titulo, resumo, link FROM item_externo
-      WHERE recebido_em > ${prev?.m ?? new Date(0)}
+      WHERE recebido_em > coalesce((SELECT max(criada_em) FROM rodada WHERE id <> ${id} AND estado <> 'falhou'), '-infinity'::timestamptz)
       ORDER BY coalesce(publicado_em, recebido_em) DESC LIMIT ${MAX_ITENS_TRIAGEM}`;
     await marcar(id, { itens_considerados: itens.length });
     if (!itens.length) return encerrarVazia(id, 'Nada novo desde a última rodada.');
