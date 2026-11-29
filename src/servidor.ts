@@ -22,7 +22,7 @@ let maxParalelo = (await lerAjustes(sql)).maxParalelo;
 setInterval(async () => { maxParalelo = (await lerAjustes(sql).catch(() => ({ maxParalelo }))).maxParalelo; }, 30_000).unref();
 
 const cliente = criarCliente({ chave: cfg.deepseekApiKey, limite: () => maxParalelo, ...(cfg.deepseekUrl ? { url: cfg.deepseekUrl } : {}) });
-const executor = criarExecutor({ sql, cliente });
+const executor = criarExecutor({ sql, cliente, modeloRelator: cfg.modelos[1] ?? cfg.modelos[0] });
 const rodadas = criarRodadas({
   sql, cliente, executor,
   modelos: { rapido: cfg.modelos[0], forte: cfg.modelos[1] ?? cfg.modelos[0] },

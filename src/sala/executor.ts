@@ -1,33 +1,45 @@
 import type { Sql } from '../db/conexao.js';
 import * as repo from '../db/repositorio.js';
 import type { EstadoSala, FalaRegistro } from '../db/repositorio.js';
-import { ErroDeepSeek, type Pedido, type Resposta } from '../deepseek/cliente.js';
+import { sinteseDesatualizada, type EstadoSintese } from '../db/sintese.js';
+import { AVISO, ErroDeepSeek, type Pedido, type Resposta } from '../deepseek/cliente.js';
 import { custoUsd, fatorHorario } from '../deepseek/custo.js';
 import { emEco } from '../motor/eco.js';
 import { escolherSufixo, MAX_TOKENS, montarPrompt } from '../motor/prompt.js';
 import { chamadoPendente, proximoRodizio } from '../motor/turno.js';
+import { criarSintetizador } from './sintetizador.js';
 
 export type Evento =
   | { tipo: 'fala'; fala: FalaRegistro }
   | { tipo: 'estado'; estado: EstadoSala; motivo: string | null }
-  | { tipo: 'pensando'; salaMembroId: number; nome: string };
+  | { tipo: 'pensando'; salaMembroId: number; nome: string }
+  | ({ tipo: 'sintese' } & EstadoSintese);
 
 export type Executor = ReturnType<typeof criarExecutor>;
 
-const AVISO: Record<string, string> = {
-  sem_saldo: 'sem saldo na DeepSeek',
-  chave_invalida: 'chave da DeepSeek recusada',
-  limite: 'DeepSeek ocupada depois de 3 tentativas',
-  api: 'erro na API da DeepSeek',
-  rede: 'sem conexão com a DeepSeek',
-  vazia: 'a DeepSeek devolveu resposta vazia',
-};
-
-export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Promise<Resposta> }; agora?: () => Date }) {
+export function criarExecutor(dep: {
+  sql: Sql; cliente: { chamar(p: Pedido): Promise<Resposta> }; agora?: () => Date;
+  /** Modelo do relator da síntese; o servidor passa `cfg.modelos[1] ?? cfg.modelos[0]` (o mesmo padrão do config). */
+  modeloRelator?: string;
+}) {
   const { sql, cliente } = dep;
   const agora = dep.agora ?? (() => new Date());
   const ouvintes = new Map<number, Set<(e: Evento) => void>>();
   const lacos = new Map<number, Promise<void>>();
+  const sintetizador = criarSintetizador({
+    sql, cliente, agora, modelo: dep.modeloRelator ?? 'deepseek-v4-pro',
+    avisar: (id, e) => emitir(id, { tipo: 'sintese', ...e }),
+  });
+
+  /** Gatilho automático (fim das rodadas e encerrar): só quando falta síntese ou ela ficou para trás; se já há uma gerando, não faz nada.
+   *  Nunca lança: uma falha aqui não pode mudar o resultado do fio nem da rodada (a síntese só fica marcada como falhou). */
+  async function sintetizarSeFaltar(id: number) {
+    try {
+      if (await sinteseDesatualizada(sql, id)) await sintetizador.sintetizar(id);
+    } catch (e) {
+      console.error(`Síntese da sala ${id} não começou:`, e);
+    }
+  }
 
   function emitir(id: number, e: Evento) {
     for (const fn of ouvintes.get(id) ?? []) fn(e);
@@ -57,6 +69,8 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
     const falas = await repo.listarFalas(sql, id);
     const passo = proximoRodizio(s.membros, falas, s.rodadas, chamadoPendente(falas, s.membros));
     if (passo.tipo === 'fim') {
+      // A síntese é reivindicada antes da pausa: quem vê "rodadas concluídas" já a encontra gerando (ou pronta).
+      await sintetizarSeFaltar(id);
       await mudar(id, 'pausada', 'rodadas concluídas');
       return false;
     }
@@ -126,8 +140,10 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
       await mudar(id, 'pausada', motivo);
     },
     async encerrar(id: number) {
-      await mudar(id, 'encerrada');
+      if (await mudar(id, 'encerrada')) await sintetizarSeFaltar(id);
     },
+    /** Pedido do dono ("Refazer síntese"): sempre uma versão nova, também com a sala encerrada. */
+    sintetizar: (id: number) => sintetizador.sintetizar(id),
     async mensagemDoDono(id: number, texto: string) {
       const fala = await repo.gravarFala(sql, { salaId: id, autorTipo: 'dono', salaMembroId: null, texto });
       emitir(id, { tipo: 'fala', fala });
@@ -148,9 +164,13 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
     async maisUmaRodada(id: number) {
       await repo.maisUmaRodada(sql, id);
     },
-    /** Espera o laço desta sala terminar (para testes e para o encerramento do app). */
+    /** Espera o laço e a síntese desta sala terminarem (para testes e para a rodada diária). */
     async ocioso(id: number) {
-      while (lacos.has(id)) await lacos.get(id);
+      for (;;) {
+        if (lacos.has(id)) await lacos.get(id);
+        else if (sintetizador.emCurso(id)) await sintetizador.aguardar(id);
+        else return;
+      }
     },
   };
 }
