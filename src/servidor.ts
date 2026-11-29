@@ -9,6 +9,7 @@ import { criarFila } from './fila/fila.js';
 import { criarRanking } from './ranking/ranking.js';
 import { criarRodadas } from './rodada/rodada.js';
 import { criarExecutor } from './sala/executor.js';
+import { criarTriagem2 } from './triagem2/triagem2.js';
 import { criarApp } from './web/app.js';
 
 const cfg = lerConfig();
@@ -43,6 +44,10 @@ const fila = criarFila({
 });
 const filaPresa = await fila.recuperar();
 if (filaPresa) console.log(`${filaPresa} item(ns) da fila de análise estavam no meio (o app reiniciou)`);
+// Segunda triagem: 20 perfis avaliam as ideias com mais de 50 pontos no ranking (desligada por padrão; liga em Ajustes).
+const triagem2 = criarTriagem2({ sql, cliente, modelos: { rapido: cfg.modelos[0] } });
+const triagem2Presa = await triagem2.recuperar();
+if (triagem2Presa) console.log(`${triagem2Presa} segunda(s) triagem(ns) marcadas como falhou (o app reiniciou)`);
 if (cfg.deepseekUrl) { const u = new URL(cfg.deepseekUrl); console.log(`DEEPSEEK_URL ativo: ${u.protocol}//${u.host}`); }
 if (!cfg.entradaToken) console.log('ENTRADA_TOKEN vazio: entrada de itens e rodada diária desligadas');
 const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: cliente.emUso, fila });
@@ -61,15 +66,17 @@ function sair(sinal: string) {
     sql.end({ timeout: 2 }).finally(() => process.exit(0));
   });
 }
-// A cada 30 s, o ranking (se há pedido) e depois a fila decidem se começam (o intervalo da fila é o do ajuste).
-// Os dois `tick` nunca rejeitam.
+// A cada 30 s, o ranking (se há pedido), depois a fila e depois a segunda triagem decidem se começam (o intervalo da
+// fila é o do ajuste). Os três `tick` nunca rejeitam.
 setInterval(() => {
   if (saindo) return;
   void ranking.tick()
     .then((r) => { if (r === 'iniciou') console.log('ranking do acervo: começou a gerar'); })
     .then(() => (saindo ? undefined : fila.tick()))
     .then((r) => { if (r === 'iniciou') console.log('fila de análise: começou uma análise'); })
-    .catch((e) => console.error('tick do ranking ou da fila:', e));
+    .then(() => (saindo ? undefined : triagem2.tick()))
+    .then((r) => { if (r === 'iniciou') console.log('segunda triagem: começou a avaliar uma ideia'); })
+    .catch((e) => console.error('tick do ranking, da fila ou da segunda triagem:', e));
 }, 30_000).unref();
 
 process.on('SIGTERM', () => sair('SIGTERM'));

@@ -40,7 +40,10 @@ ${topo('acervo')}
 export function paginaAjustes(
   a: { contextoDono: string; maxItensRodada: number; maxIdeiasDebate: number; rodadasDiaria: number }, salvo: boolean,
   fila: AjustesFila = { ligada: false, intervaloMin: 15, tetoUsdDia: 1, motivoParada: '', reverRanking: true },
+  triagem2: { ligada: boolean; parado: boolean } = { ligada: false, parado: false },
 ): string {
+  // Parada sozinha conta como desmarcada: marcar a caixa é o que religa (e zera o "parado").
+  const triagem2Marcada = triagem2.ligada && !triagem2.parado;
   return layout('Ajustes', html`
 ${topo('ajustes')}
 <main class="ajustes">
@@ -66,6 +69,12 @@ ${topo('ajustes')}
     <input type="hidden" name="fila_rever_ranking_antes" value="${fila.reverRanking ? '1' : '0'}">
     <label><input name="fila_rever_ranking" type="checkbox" value="1"${fila.reverRanking ? html` checked` : ''}> Rever as ideias do ranking quando a fila estiver vazia</label>
     <p class="mono mudo">Sem proposta nova, debate o critério mais fraco de uma ideia do último ranking (uma por ideia por dia). Não muda força nem estado: registra a conclusão no histórico da ideia. Vale o mesmo teto e o mesmo intervalo.</p>
+    <h2>Segunda triagem</h2>
+    <input type="hidden" name="triagem2_form" value="1">
+    <input type="hidden" name="triagem2_ligada_antes" value="${triagem2Marcada ? '1' : '0'}">
+    ${triagem2.ligada && triagem2.parado ? html`<p class="mono mudo">A segunda triagem parou sozinha depois de 2 falhas seguidas. Marque a caixa e salve para religar, ou peça uma triagem à mão no Acervo.</p>` : ''}
+    <label><input name="triagem2_ligada" type="checkbox" value="1"${triagem2Marcada ? html` checked` : ''}> Avaliar com os 20 perfis as ideias com mais de 50 pontos</label>
+    <p class="mono mudo">Cada ideia com mais de 50 pontos no último ranking passa por 20 perfis (compradores, mercado, execução e quem contesta), cada um em separado: 20 chamadas à DeepSeek por ideia, no máximo 10 ideias por dia, dentro do teto da fila. O resultado fica ao lado do ranking: não muda pontos, força nem estado.</p>
     <button class="botao">Salvar</button>
   </form>
 </main>`);

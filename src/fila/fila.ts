@@ -65,6 +65,24 @@ const tipoItem = (l: Record<string, any>): TipoItem => ({
 const TRAVA_REVISAO = 710_010;
 const SEM_SINTESE = 'o debate terminou sem síntese pronta';
 
+/**
+ * O gasto de hoje (dia de São Paulo, comparado no banco) que sai do teto da fila: os itens dela, os rankings que ela
+ * pediu (os da rodada e os do dono, não) e as segundas triagens automáticas (as pedidas pelo dono, não). Assim o teto
+ * vale para tudo que roda sozinho. A segunda triagem (src/triagem2/triagem2.ts) lê esta mesma conta.
+ */
+export async function gastoHojeUsd(sql: Sql, agora: Date): Promise<number> {
+  const dia = diaSaoPaulo(agora);
+  const [l] = await sql`
+    SELECT
+      (SELECT coalesce(sum(custo_usd), 0) FROM fila_analise
+        WHERE iniciada_em IS NOT NULL AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${dia}::date)
+      + (SELECT coalesce(sum(custo_usd), 0) FROM ranking
+        WHERE origem = 'fila' AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = ${dia}::date)
+      + (SELECT coalesce(sum(custo_usd), 0) FROM triagem2
+        WHERE origem = 'ranking' AND (criada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${dia}::date) gasto`;
+  return Number(l.gasto);
+}
+
 type ItemFila = {
   id: number; rodadaId: number | null; chave: string; titulo: string; descricao: string; itens: number[]; custoAnterior: number | null;
   tipo: 'nova' | 'revisao'; ideiaId: number | null; foco: string | null;
@@ -96,13 +114,8 @@ export function criarFila(dep: {
         (SELECT count(*)::int FROM fila_analise WHERE estado = 'analisando') analisando,
         (SELECT count(*)::int FROM fila_analise WHERE estado = 'aguardando') aguardando,
         (SELECT count(*)::int FROM rodada WHERE estado IN ${sql(EM_ANDAMENTO)}) rodadas,
-        (SELECT max(iniciada_em) FROM fila_analise) ultima,
-        (SELECT coalesce(sum(custo_usd), 0) FROM fila_analise
-          WHERE iniciada_em IS NOT NULL AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${diaSaoPaulo(agora())}::date)
-        -- Os rankings que a fila pediu hoje também saem do teto dela (os da rodada e os do dono, não).
-        + (SELECT coalesce(sum(custo_usd), 0) FROM ranking
-          WHERE origem = 'fila' AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = ${diaSaoPaulo(agora())}::date) gasto`;
-    const gastoHoje = Number(l.gasto);
+        (SELECT max(iniciada_em) FROM fila_analise) ultima`;
+    const gastoHoje = await gastoHojeUsd(sql, agora());
     const proxima = l.ultima ? new Date(new Date(l.ultima).getTime() + aj.intervaloMin * 60_000) : null;
     const motivos: (string | null)[] = [
       aj.ligada ? null : aj.motivoParada ? desligadaSozinha(aj.motivoParada) : MOTIVO.desligada,
