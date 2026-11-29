@@ -1,0 +1,48 @@
+# Produção. Segredos no .env ao lado deste arquivo (fora do git); modelo em .env.producao.exemplo.
+# Teste local na máquina de dev: use sempre -p contraponto-prova (o compose de dev mora na mesma pasta).
+name: contraponto
+services:
+  app:
+    build: .
+    image: contraponto:local
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://contraponto:${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}@db:5432/contraponto
+      PORTA: "3000"
+      NODE_OPTIONS: --max-old-space-size=256
+    ports:
+      - "127.0.0.1:${PORTA_PUBLICA:-3000}:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+    cpus: 0.5
+    mem_limit: 384m
+    networks: [interna, saida]
+
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: contraponto
+      POSTGRES_DB: contraponto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD no .env}
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "effective_cache_size=128MB", "-c", "max_connections=20"]
+    volumes:
+      - contraponto-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U contraponto -d contraponto"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    cpus: 0.25
+    mem_limit: 256m
+    networks: [interna]
+
+networks:
+  interna:
+    internal: true
+  saida: {}
+
+volumes:
+  contraponto-db:
