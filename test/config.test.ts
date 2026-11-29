@@ -51,8 +51,7 @@ describe('lerConfig', () => {
   it('OPERADOR_TOKEN é opcional, curto é recusado e não pode repetir o ENTRADA_TOKEN', () => {
     expect(lerConfig(base).operadorToken).toBeNull();
     expect(lerConfig({ ...base, OPERADOR_TOKEN: '   ' }).operadorToken).toBeNull();
-    expect(lerConfig({ ...base, OPERADOR_TOKEN: ` ${'o'.repeat(32)}
-` }).operadorToken).toBe('o'.repeat(32));
+    expect(lerConfig({ ...base, OPERADOR_TOKEN: ` ${'o'.repeat(32)}\r\n` }).operadorToken).toBe('o'.repeat(32));
     expect(() => lerConfig({ ...base, OPERADOR_TOKEN: 'curto' })).toThrow(/OPERADOR_TOKEN/);
     expect(() => lerConfig({ ...base, OPERADOR_TOKEN: 't'.repeat(32), ENTRADA_TOKEN: 't'.repeat(32) })).toThrow(/diferente do ENTRADA_TOKEN/);
   });

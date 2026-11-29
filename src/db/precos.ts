@@ -11,6 +11,7 @@ const valor = (v: unknown) => (typeof v === 'number' || (typeof v === 'string' &
 export function validarPreco(corpo: unknown): { preco: NovoPreco } | { erro: string } {
   const b = (corpo && typeof corpo === 'object' ? corpo : {}) as Record<string, unknown>;
   const modelo = typeof b.modelo === 'string' ? b.modelo.trim() : '';
+  if (modelo.includes('\u0000')) return { erro: 'modelo não pode conter o caractere nulo (\\u0000)' };
   if (!modelo || modelo.length > 100) return { erro: 'modelo precisa ter de 1 a 100 caracteres' };
   const [entrada, entradaCache, saida] = [b.entrada, b.entradaCache, b.saida].map(valor);
   if (![entrada, entradaCache, saida].every((n) => Number.isFinite(n) && n >= 0)) {

@@ -10,6 +10,20 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import bcrypt from 'bcryptjs';
 import { bancoDeTeste, URL_TESTE } from '../test/ajuda/banco.js';
 
+// Trava: bancoDeTeste() faz DROP SCHEMA. Só roda em banco local de teste (o do dono, "contraponto", nunca).
+{
+  let permitido = false;
+  try {
+    const u = new URL(URL_TESTE);
+    const nome = decodeURIComponent(u.pathname.slice(1));
+    permitido = ['localhost', '127.0.0.1'].includes(u.hostname) && (nome.endsWith('_teste') || nome.startsWith('contraponto_fumaca'));
+  } catch { /* URL ilegível: recusa */ }
+  if (!permitido) {
+    console.error('Recusado: a fumaça APAGA o banco apontado por TEST_DATABASE_URL. Use um banco em localhost ou 127.0.0.1 cujo nome termine em "_teste" ou comece com "contraponto_fumaca".');
+    process.exit(1);
+  }
+}
+
 const FRASES = [
   'preço justo depende do valor percebido pelo cliente',
   'canal direto pelo whatsapp custa quase nada',

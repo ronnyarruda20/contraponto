@@ -87,6 +87,23 @@ describe('/api/ajustes', () => {
   });
 });
 
+describe('byte NUL (o Postgres recusaria com 22021: tem de ser 400, não 500)', () => {
+  it('POST /api/salas, PUT /api/ajustes e POST /api/precos respondem 400 com { erro }', async () => {
+    const sala = { titulo: 'Ok', assuntos: [{ titulo: 'a', texto: 'b' }], membros: [{ nome: 'Ana', papel: 'p' }, { nome: 'Bia', papel: 'q' }] };
+    for (const c of [{ ...sala, titulo: 'x\u0000y' }, { ...sala, assuntos: [{ titulo: 'a', texto: 'b\u0000' }] }, { ...sala, membros: [{ nome: 'A\u0000', papel: 'p' }, { nome: 'Bia', papel: 'q' }] }]) {
+      const r = await pedir('/api/salas', { method: 'POST', body: JSON.stringify(c) });
+      expect(r.status, JSON.stringify(c)).toBe(400);
+      expect(typeof r.corpo.erro).toBe('string');
+    }
+    const aj = await pedir('/api/ajustes', { method: 'PUT', body: JSON.stringify({ contexto_dono: 'oi\u0000tchau' }) });
+    expect(aj.status).toBe(400);
+    expect(typeof aj.corpo.erro).toBe('string');
+    const pr = await pedir('/api/precos', { method: 'POST', body: JSON.stringify({ modelo: 'm\u0000', entrada: 1, entradaCache: 0, saida: 2 }) });
+    expect(pr.status).toBe(400);
+    expect(typeof pr.corpo.erro).toBe('string');
+  });
+});
+
 describe('/api/precos', () => {
   it('POST grava (201) e GET lista, mais recente primeiro', async () => {
     const r = await pedir('/api/precos', { method: 'POST', body: JSON.stringify({ modelo: 'deepseek-flash', entrada: 0.27, entradaCache: 0.07, saida: '1.1' }) });

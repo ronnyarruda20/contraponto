@@ -53,6 +53,12 @@ describe('rotas', () => {
     expect(pagina).not.toContain('<b>teste</b>');
   });
 
+  it('formulário com byte NUL no título: 400, não 500', async () => {
+    const r = await app.request('/salas', comSessao({ method: 'POST', body: formSala({ titulo: ['Sala\u0000ruim'] }) }));
+    expect(r.status).toBe(400);
+    expect(await r.text()).toContain('nulo');
+  });
+
   it('recusa nomes repetidos e assunto grande demais', async () => {
     expect((await app.request('/salas', comSessao({ method: 'POST', body: formSala({ membro_nome: ['Um', 'um'] }) }))).status).toBe(400);
     expect((await app.request('/salas', comSessao({ method: 'POST', body: formSala({ assunto_texto: ['x'.repeat(201 * 1024)] }) }))).status).toBe(413);

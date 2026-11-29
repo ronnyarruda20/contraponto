@@ -18,6 +18,8 @@ export type SalaValida = { titulo: string; rodadas: number; assuntos: Assunto[];
 export type ModoRodadas = 'prender' | 'recusar';
 
 const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+/** O Postgres recusa o byte NUL em texto (erro 22021): barrar na validação evita um 500. */
+const temNul = (v: unknown) => typeof v === 'string' && v.includes('\u0000');
 
 /**
  * Regras da sala nova, as mesmas para o formulário (POST /salas) e para a API (POST /api/salas).
@@ -26,6 +28,8 @@ const texto = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 export function validarSala(
   b: SalaBruta, modelos: string[], ajustes: Ajustes, modo: ModoRodadas,
 ): { sala: SalaValida } | { erro: string; status: 400 | 413 } {
+  const textos = [b.titulo, ...b.assuntos.flatMap((a) => [a.titulo, a.texto]), ...b.membros.flatMap((m) => [m.nome, m.papel, m.personalidade, m.modelo])];
+  if (textos.some(temNul)) return { erro: 'Os textos não podem conter o caractere nulo (\\u0000).', status: 400 };
   const assuntos = b.assuntos.map((a) => ({ titulo: texto(a.titulo), texto: texto(a.texto) })).filter((a) => a.titulo && a.texto);
   const membros: NovoMembro[] = b.membros
     .map((m) => {

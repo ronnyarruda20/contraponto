@@ -15,8 +15,21 @@ let sql: Sql;
 let t: Awaited<ReturnType<typeof appDeTeste>>;
 let cliente: Client;
 let agora = 1_000_000;
-// Relógio falso: cada espera avança 2 s no relógio e 30 ms de verdade (o laço da sala anda nesse meio-tempo).
-const relogio: Relogio = { agora: () => agora, dormir: async (ms) => { agora += ms; await new Promise((ok) => setTimeout(ok, 30)); } };
+// Relógio falso e sem espera de verdade: cada espera avança o relógio, roda o gancho `aoDormir` do teste (se houver) e,
+// se o teste marcou uma sala em `salaRodando`, espera o laço dela terminar (a DeepSeek é falsa, então termina sozinho).
+let salaRodando: number | null = null;
+let aoDormir: (() => Promise<void>) | null = null;
+const relogio: Relogio = {
+  agora: () => agora,
+  dormir: async (ms) => {
+    agora += ms;
+    const gancho = aoDormir;
+    aoDormir = null;
+    await gancho?.();
+    if (salaRodando != null) await t.executor.ocioso(salaRodando);
+    await new Promise((ok) => setImmediate(ok));
+  },
+};
 
 async function ligar(api: Api) {
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -65,9 +78,11 @@ describe('salas', () => {
     expect(antes.sala.assuntos).toEqual([{ titulo: 'Oferta', caracteres: 18 }]);
 
     expect(await ok('iniciar_sala', { sala_id: id })).toMatchObject({ ok: true });
+    salaRodando = id;
     let espera = await ok('esperar_sala', { sala_id: id, desde_fala: 0, novas: 40 });
     for (let i = 0; i < 5 && espera.sala.estado === 'rodando'; i++) espera = await ok('esperar_sala', { sala_id: id, desde_fala: 0, novas: 40 });
     await t.executor.ocioso(id);
+    salaRodando = null;
     expect(espera.sala).toMatchObject({ estado: 'pausada', motivoPausa: 'rodadas concluídas' });
     expect(espera.motivo).toBe('a sala está pausada (rodadas concluídas)');
     expect(espera.falas.map((f: { autor: string }) => f.autor)).toEqual(['Cética', 'Pragmático', 'Provocadora']);
@@ -131,10 +146,11 @@ describe('salas', () => {
     const id = await repo.criarSala(sql, { titulo: 'Conversa', rodadas: 1, assuntos: [{ titulo: 'a', texto: 'b' }], membros: ['Um', 'Dois'].map((nome) => ({ nome, papel: 'p', personalidadeTexto: null, temperatura: 0.7, comprimento: 'curto' as const, modelo: 'deepseek-flash', raciocinio: false })) });
     await repo.mudarEstado(sql, id, 'rodando');
     const primeira = await repo.gravarFala(sql, { salaId: id, autorTipo: 'dono', salaMembroId: null, texto: 'antes' });
-    setTimeout(() => {
-      void repo.gravarFala(sql, { salaId: id, autorTipo: 'dono', salaMembroId: null, texto: 'nova 1' })
-        .then(() => repo.gravarFala(sql, { salaId: id, autorTipo: 'dono', salaMembroId: null, texto: 'nova 2' }));
-    }, 50);
+    // as duas falas chegam durante a primeira espera, sem depender de tempo de verdade
+    aoDormir = async () => {
+      await repo.gravarFala(sql, { salaId: id, autorTipo: 'dono', salaMembroId: null, texto: 'nova 1' });
+      await repo.gravarFala(sql, { salaId: id, autorTipo: 'dono', salaMembroId: null, texto: 'nova 2' });
+    };
     const r = await ok('esperar_sala', { sala_id: id, novas: 2 });
     expect(r.desdeFala).toBe(primeira.id);
     expect(r.motivo).toBe('chegaram 2 falas novas');

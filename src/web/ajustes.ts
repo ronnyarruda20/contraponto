@@ -42,11 +42,13 @@ export function validarAjustes(corpo: unknown): { mudancas: [ChaveAjuste, string
   for (const [chave, v] of Object.entries(corpo)) {
     if (chave === 'contexto_dono') {
       if (typeof v !== 'string') return { erro: 'contexto_dono precisa ser texto' };
+      if (v.includes('\u0000')) return { erro: 'contexto_dono não pode conter o caractere nulo (\\u0000)' };
       const t = v.trim();
       if (t.length > MAX_CONTEXTO) return { erro: `contexto_dono passa de ${MAX_CONTEXTO} caracteres` };
       mudancas.push([chave, t]);
       continue;
     }
+    if (typeof v === 'string' && v.includes('\u0000')) return { erro: `${chave.slice(0, 60)} não pode conter o caractere nulo (\\u0000)` };
     if (!Object.hasOwn(REGRAS, chave)) return { erro: `chave desconhecida: ${chave.slice(0, 60)}` };
     const r = REGRAS[chave as ChaveNumerica];
     const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;

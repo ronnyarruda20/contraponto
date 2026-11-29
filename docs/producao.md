@@ -77,6 +77,12 @@ configuração de usuário do Claude Code do dono.
      -- <node-22> <pasta-do-repo>/node_modules/tsx/dist/cli.mjs <pasta-do-repo>/mcp/servidor.ts
    ```
 
+   Cuidado com o token: ele fica em texto puro na configuração do Claude (`~/.claude.json`) e, se for digitado
+   na linha de comando, também no histórico do shell. Rode o comando com um espaço na frente (no bash com
+   `HISTCONTROL=ignorespace` a linha não entra no histórico) ou, melhor, leia o token de uma variável de
+   ambiente ou de um prompt de senha em vez de digitá-lo inline (por exemplo `read -rs TOKEN` e depois
+   `-e CONTRAPONTO_TOKEN="$TOKEN"`). Nunca cole o token numa conversa.
+
    `<node-22>` é o caminho completo do `node` 22 (no Windows sem node no PATH, o do nvm, anotado em
    `docs/00-estado.md`). As permissões do `.claude/settings.json` do repo já cobrem `contraponto-prod`.
 
