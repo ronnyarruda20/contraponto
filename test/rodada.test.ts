@@ -1,0 +1,147 @@
+// test/rodada.test.ts
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Sql } from '../src/db/conexao.js';
+import * as repo from '../src/db/repositorio.js';
+import { gravarItens, validarEntrada } from '../src/externo/entrada.js';
+import { criarRodadas, diaSaoPaulo } from '../src/rodada/rodada.js';
+import { criarExecutor } from '../src/sala/executor.js';
+import { bancoDeTeste } from './ajuda/banco.js';
+import { clienteRodada } from './ajuda/clienteRodada.js';
+
+let sql: Sql;
+beforeAll(async () => { sql = await bancoDeTeste(); });
+afterAll(() => sql.end());
+
+const modelos = { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' };
+const SEM_CHAMADAS = { triagem: 0, divergir: 0, votos: 0, falas: 0, notas: 0, curador: 0 };
+
+async function chegam(...ids: string[]) {
+  const v = validarEntrada({ origem: 'coletor', itens: ids.map((id) => ({ id_origem: id, fonte: 'hn', tema: 'dinheiro', titulo: `Item ${id}`, resumo: 'r' })) });
+  if ('erro' in v) throw new Error(v.erro);
+  await gravarItens(sql, v.origem, v.itens);
+}
+
+function montar(cli: ReturnType<typeof clienteRodada>, dia: string) {
+  const executor = criarExecutor({ sql, cliente: cli });
+  return criarRodadas({ sql, cliente: cli, executor, modelos, agora: () => new Date(`${dia}T12:00:00Z`) });
+}
+
+describe('diaSaoPaulo', () => {
+  it('usa o fuso de São Paulo', () => {
+    expect(diaSaoPaulo(new Date('2026-12-02T02:30:00Z'))).toBe('2026-12-01');
+    expect(diaSaoPaulo(new Date('2026-12-02T03:30:00Z'))).toBe('2026-12-02');
+  });
+});
+
+describe('rodada diária', () => {
+  it('dia completo: tria, propõe às cegas, vota, debate um fio por ideia, dá nota, cura e relata', async () => {
+    await chegam('a', 'b', 'c');
+    const cli = clienteRodada();
+    const r = montar(cli, '2026-12-01');
+    const { rodada, nova } = await r.diaria();
+    expect(nova).toBe(true);
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u.estado).toBe('pronta');
+    expect(u.itensConsiderados).toBe(3);
+    expect(u.itensTriados).toHaveLength(2);
+    expect(u.candidatas.map((c) => `${c.chave}:${c.autores.join('+')}`)).toEqual(['c1:Caçador', 'c2:Cético', 'c3:Pragmático']);
+    expect(u.fios.map((f) => `${f.chave}:${f.estado}:${f.votos}`)).toEqual(['c1:ok:3', 'c2:ok:3', 'c3:ok:3']);
+    expect(u.relatorio).toMatchObject({ texto: 'Uma ideia nova.', contagens: { nasceram: 1 }, destaques: [{ titulo: 'Ideia do dia' }] });
+    expect(u.relatorio!.notas).toHaveLength(9);
+    expect(u.relatorio!.notas[0]).toEqual({ chave: 'c1', membro: 'Caçador', nota: 7, motivo: 'vale o teste' });
+    expect(u.custoTriagem).toBeNull(); // sem preço cadastrado
+    const sala = (await repo.lerSala(sql, u.fios[0].salaId!))!;
+    expect(sala.titulo).toBe('Rodada de 2026-12-01 · Ideia de Caçador');
+    expect(sala.assuntos.map((a) => a.titulo)).toEqual(['Ideia em debate', 'Itens do dia que a sustentam']);
+    expect(sala.assuntos[0].texto).toContain('vender diagnóstico pago');
+    expect(sala.assuntos[1].texto).toContain('Por que entrou: sinal de demanda');
+    const falas = await repo.listarFalas(sql, sala.id);
+    expect(falas.map((f) => f.autorNome)).toEqual(['Caçador', 'Cético', 'Pragmático', 'Caçador', 'Cético', 'Pragmático']);
+    expect((await sql`SELECT count(*)::int n FROM rodada_nota WHERE rodada_id = ${u.id}`)[0].n).toBe(9);
+    expect(cli.chamadas).toEqual({ triagem: 1, divergir: 3, votos: 3, falas: 18, notas: 3, curador: 1 });
+  });
+
+  it('é idempotente no mesmo dia', async () => {
+    const cli = clienteRodada();
+    const r = montar(cli, '2026-12-01');
+    const { rodada, nova } = await r.diaria();
+    expect(nova).toBe(false);
+    expect(rodada.estado).toBe('pronta');
+    expect(cli.chamadas).toEqual(SEM_CHAMADAS);
+  });
+
+  it('sem item novo desde a última rodada: vazia, sem gastar', async () => {
+    const cli = clienteRodada();
+    const r = montar(cli, '2026-12-02');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    expect((await r.ultima())).toMatchObject({ estado: 'vazia', relatorio: { texto: expect.stringMatching(/nada novo/i) } });
+    expect(cli.chamadas).toEqual(SEM_CHAMADAS);
+  });
+
+  it('triagem que não escolhe nada: vazia, sem brainstorm', async () => {
+    await chegam('d');
+    const cli = clienteRodada({ triagem: () => ({ escolhidos: [] }) });
+    const r = montar(cli, '2026-12-03');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    expect(await r.ultima()).toMatchObject({ estado: 'vazia', fios: [], candidatas: [] });
+    expect(cli.chamadas).toEqual({ ...SEM_CHAMADAS, triagem: 1 });
+  });
+
+  it('curador inválido: falhou, acervo intacto; chamar de novo refaz do zero e conclui', async () => {
+    await chegam('e', 'f');
+    const antes = (await sql`SELECT count(*)::int n FROM ideia`)[0].n;
+    let quebrado = true;
+    const cli = clienteRodada({ curador: () => (quebrado ? 'isso não é json' : { relatorio: 'ok', operacoes: [] }) });
+    const r = montar(cli, '2026-12-04');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/curador/) });
+    expect((await sql`SELECT count(*)::int n FROM ideia`)[0].n).toBe(antes);
+    quebrado = false;
+    const de_novo = await r.diaria();
+    expect(de_novo.nova).toBe(true);
+    expect(de_novo.rodada.fios).toEqual([]);
+    await r.aguardar(de_novo.rodada.id);
+    const u = (await r.ultima())!;
+    expect(u).toMatchObject({ estado: 'pronta', itensConsiderados: 2 });
+    // A ideia criada no dia 01 está no acervo e volta como candidata i<id>, ao lado das três propostas novas.
+    expect(u.fios.map((f) => f.chave).sort()).toEqual(['c1', 'c2', 'c3', `i${u.fios.find((f) => f.ideiaId)!.ideiaId}`].sort());
+  });
+
+  it('recuperar marca como falhou o que ficou no meio', async () => {
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-05', 'debatendo')`;
+    const r = montar(clienteRodada(), '2026-12-05');
+    expect(await r.recuperar()).toBe(1);
+    expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/reiniciou/) });
+  });
+
+  it('membro fora do formato ao propor fica sem ideias, e a rodada segue', async () => {
+    await chegam('g');
+    const cli = clienteRodada({
+      divergir: (membro, itens) =>
+        membro === 'Cético'
+          ? 'não é json'
+          : { ideias: [{ titulo: `Só de ${membro}`, descricao: membro === 'Caçador' ? 'vender consultoria avulsa' : 'alugar equipamento parado', itens }] },
+    });
+    const r = montar(cli, '2026-12-06');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u.estado).toBe('pronta');
+    expect(u.candidatas.filter((c) => c.ideiaId === null).map((c) => c.autores)).toEqual([['Caçador'], ['Pragmático']]);
+    expect(cli.chamadas.divergir).toBe(4); // o Cético foi tentado duas vezes
+  });
+
+  it('todos fora do formato ao propor: falhou, sem abrir sala', async () => {
+    await chegam('h');
+    const cli = clienteRodada({ divergir: () => 'não é json' });
+    const r = montar(cli, '2026-12-07');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/brainstorm/), fios: [] });
+    expect(cli.chamadas.falas).toBe(0);
+  });
+});
