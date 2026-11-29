@@ -6,3 +6,5 @@ dist/
 # infra privada do dono: fora do repo publico
 docs/00-estado.md
 coverage/
+# dados privados do dono (ex.: oportunidades do Radar): fora do repo publico
+docs/privado/
