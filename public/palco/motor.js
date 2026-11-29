@@ -85,6 +85,15 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
       o.el.style.setProperty('--lx', lx.toFixed(2));
       o.el.style.setProperty('--ly', ly.toFixed(2));
     }
+    // Mesa redonda: um raio liga quem fala ao cartão da fala, que fica no meio do anel.
+    if (nome === 'mesa' && alvoFalante) {
+      const cx = L / 2, cy = A / 2, raio = svg('path', 'raio');
+      const ax = alvoFalante.x + (cx - alvoFalante.x) * 0.12, ay = alvoFalante.y + (cy - alvoFalante.y) * 0.12;
+      const bx = alvoFalante.x + (cx - alvoFalante.x) * 0.62, by = alvoFalante.y + (cy - alvoFalante.y) * 0.62;
+      raio.setAttribute('d', `M ${ax.toFixed(1)} ${ay.toFixed(1)} L ${bx.toFixed(1)} ${by.toFixed(1)}`);
+      raio.style.setProperty('--cor', orbes.get(falante).m.cor);
+      guias.append(raio);
+    }
     const fora = !!(alvoFalante && plano.falante);
     vazio.classList.toggle('visivel', fora);
     if (fora) { colocar(vazio, assentoFalante); vazio.style.setProperty('--cor', orbes.get(falante).m.cor); }
@@ -154,7 +163,8 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
       limparFios();
       aplicar();
     },
-    pensando(id) { pensa = id; falante = null; soltarCitados(); classes(); aplicar(); },
+    // Quem acabou de falar segue no palco enquanto o próximo pensa: só sai quando chega a fala seguinte.
+    pensando(id) { pensa = id; if (falante === id) falante = null; classes(); aplicar(); },
     falando(id) { pensa = null; falante = orbes.has(id) ? id : null; soltarCitados(); classes(); aplicar(); },
     repouso() { pensa = null; falante = null; soltarCitados(); classes(); aplicar(); },
     citar(ids) {

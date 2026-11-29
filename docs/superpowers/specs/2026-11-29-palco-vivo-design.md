@@ -166,3 +166,21 @@ O Ronny liberou seguir sem ter respondido a estas três. Entraram as minhas reco
 2. **Orbe abstrato** com ponto de luz, sem olhos nem silhueta (seção 3.3).
 3. **No repouso a tela fica na mesma sala.** O pulo automático para a sala em andamento ficou fora desta
    entrega (seção 6).
+
+## 8. Ajustes feitos na implementação
+
+Conferindo no navegador com a DeepSeek falsa, quatro pontos mudaram em relação ao texto acima:
+
+1. **Quem falou fica no palco enquanto o próximo pensa.** O servidor avisa o `pensando` do próximo membro
+   logo depois de cada fala; se o falante voltasse ao assento nesse instante, o destaque duraria
+   milissegundos. Ele só sai quando chega a fala seguinte ou a sala para.
+2. **A fala continua no cartão enquanto o próximo pensa.** Antes o cartão era trocado por "Fulano ·
+   pensando" e a fala sumia até a seguinte chegar. Agora entra só uma linha no rodapé do cartão.
+3. **Piso de 28 px vale em tela larga.** Em caixa pequena (celular com 50 vozes) os orbes ficam em torno
+   de 15 a 20 px: a regra de não sobrepor ganha do piso.
+4. **Mesa redonda distribui por comprimento de arco**, não por ângulo: com ângulos iguais, as pontas da
+   elipse ficavam amontoadas.
+
+Entraram dois arquivos fora da lista da seção 4: `public/palco/texto.js` (citação, calor e peso da fala,
+separados para poderem ser testados) e `dev/palco-demo.ts` (sobe o app com a DeepSeek falsa e salas de 3,
+5 e 50 vozes; uso: `npx tsx dev/palco-demo.ts`).

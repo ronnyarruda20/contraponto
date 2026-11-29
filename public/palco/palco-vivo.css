@@ -2,8 +2,7 @@
    Animação só em transform e opacity. O prefers-reduced-motion já é tratado no palco.css. */
 
 /* A cena é mais larga que o resto da página: 50 vozes precisam de espaço. */
-.cena { position: relative; width: min(1180px, 96vw); display: grid; gap: 14px; justify-items: center; }
-.cena > .fala-atual { width: min(852px, 100%); }
+.cena { position: relative; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: center; --largura-palco: min(1180px, 96vw); }
 
 .palco-modelos { justify-self: end; display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--vidro); }
 .palco-modelos button { border: 0; border-radius: 999px; padding: 5px 12px; font: 500 12px var(--sans); color: var(--mudo); background: transparent; cursor: pointer; }
@@ -11,10 +10,12 @@
 .palco-modelos button[aria-pressed="true"] { color: var(--texto); background: var(--vidro-forte); }
 .palco-modelos button:focus-visible, .orbe:focus-visible, .trecho:focus-visible { outline: 2px solid #FFB547; outline-offset: 3px; }
 
-.palco { position: relative; width: 100%; height: clamp(280px, 36vw, 440px); }
-.cena[data-disposicao="mesa"] .palco { height: clamp(400px, 46vw, 540px); }
+/* Margem negativa: o palco passa dos lados da coluna da página, centrado, sem alargar a coluna. */
+.palco { position: relative; justify-self: start; width: var(--largura-palco); margin-inline: calc((100% - var(--largura-palco)) / 2); height: clamp(260px, 30vw, 380px); }
+.cena[data-disposicao="mesa"] .palco { height: clamp(380px, 40vw, 500px); }
 .palco-fios { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .guia { fill: none; stroke: rgba(255,255,255,.06); stroke-width: 1.5; }
+.raio { fill: none; stroke: var(--cor); stroke-width: 1.5; stroke-dasharray: 3 6; stroke-linecap: round; opacity: .6; }
 
 /* Orbe: caixa de 100 px escalada. --x e --y são o centro, em px; --s é a escala. */
 .orbe, .assento-vazio { position: absolute; left: 0; top: 0; width: 100px; height: 100px; border-radius: 50%;

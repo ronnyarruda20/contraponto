@@ -199,8 +199,7 @@ fonte.addEventListener('fala', (m) => novaFala(JSON.parse(m.data)));
 fonte.addEventListener('estado', (m) => estado(JSON.parse(m.data)));
 fonte.addEventListener('pensando', (m) => {
   const p = JSON.parse(m.data);
-  depoisDeRevelar = null;
-  terminarRevelacao();
+  // A fala anterior continua nascendo e o autor segue no palco: o servidor avisa o próximo logo em seguida.
   palco.pensando(p.salaMembroId);
   mostrarAtual(null, { nome: p.nome, cor: porId[p.salaMembroId]?.cor });
 });
