@@ -8,7 +8,7 @@ import { chamarJSON, ErroJSON } from '../deepseek/json.js';
 import { escolherSufixo, novoSufixo } from '../motor/prompt.js';
 import type { Executor } from '../sala/executor.js';
 import {
-  agrupar, apurar, descreverCandidatas, lerDivergir, lerIguais, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto,
+  agrupar, apurar, descreverCandidatas, lerDivergir, lerIguais, lerNotas, lerVoto, montarDivergir, montarNotas, montarVoto, naoDebatidas,
   type Candidata, type Fio, type NotaMembro,
 } from './brainstorm.js';
 import { aplicarCurador, montarCurador, validarCurador, type Contagens } from './curador.js';
@@ -148,7 +148,8 @@ export function criarRodadas(dep: {
     const sufVoto = escolherSufixo([descreverCandidatas(candidatas)], novoSufixo());
     const votos = await cadaMembro(600, (m) => montarVoto(m, candidatas, ajustes.maxIdeiasDebate, ajustes.contextoDono, sufVoto), (d) => ({ votos: lerVoto(d, chaves, ajustes.maxIdeiasDebate), iguais: lerIguais(d, chaves) }));
     await gravarCustoBs();
-    const escolhidas = apurar(candidatas, votos.map((v) => v.valor?.votos ?? []), ajustes.maxIdeiasDebate, votos.map((v) => v.valor?.iguais ?? []));
+    const iguais = votos.map((v) => v.valor?.iguais ?? []);
+    const escolhidas = apurar(candidatas, votos.map((v) => v.valor?.votos ?? []), ajustes.maxIdeiasDebate, iguais);
     if (!escolhidas.length) return encerrarVazia(id, 'Nenhuma ideia recebeu voto para debate hoje.');
 
     // ---- 3. Debater: uma sala por ideia, todas ao mesmo tempo (a fila do cliente segura o max_paralelo) ----
@@ -218,6 +219,11 @@ export function criarRodadas(dep: {
     await aplicarCurador(sql, id, cur.valor, async (tx, aplicado) => {
       const relatorio: Relatorio = { texto: cur.valor.relatorio, contagens: aplicado.contagens, destaques: aplicado.destaques, notas, descartes: cur.valor.descartes };
       await tx`UPDATE rodada SET estado = 'pronta', concluida_em = ${new Date()}, custo_curador = ${custoCurador}, relatorio = ${tx.json(relatorio as never)} WHERE id = ${id}`;
+      // As propostas novas que ficaram fora do debate vão para a fila de análise contínua (src/fila/fila.ts).
+      for (const c of naoDebatidas(candidatas, escolhidas.map((e) => e.chave), iguais)) {
+        await tx`INSERT INTO fila_analise (rodada_id, chave, titulo, descricao, itens)
+          VALUES (${id}, ${c.chave}, ${c.titulo}, ${c.descricao}, ${tx.json(c.itens)}) ON CONFLICT DO NOTHING`;
+      }
     });
   }
 

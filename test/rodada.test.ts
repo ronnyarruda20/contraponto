@@ -285,6 +285,43 @@ describe('rodada diária', () => {
     }
   });
 
+  it('rodada pronta enfileira as propostas novas que não foram a debate', async () => {
+    await repo.gravarTexto(sql, 'max_ideias_debate', '1');
+    try {
+      await chegam('q1', 'q2');
+      const r = montar(clienteRodada(), '2026-12-18');
+      const { rodada } = await r.diaria();
+      await r.aguardar(rodada.id);
+      const u = (await r.ultima())!;
+      expect(u.estado).toBe('pronta');
+      // Uma vai a debate; as propostas novas que sobraram (sem "iguais" no cliente falso) vão para a fila, na ordem.
+      expect(u.fios).toHaveLength(1);
+      const fila = await sql`SELECT chave, titulo, descricao, itens, estado, tentativas FROM fila_analise WHERE rodada_id = ${u.id} ORDER BY id`;
+      const esperadas = u.candidatas.filter((c) => c.ideiaId === null && c.chave !== u.fios[0].chave);
+      expect(esperadas.length).toBeGreaterThanOrEqual(2);
+      expect(fila.map((f) => ({ ...f }))).toEqual(esperadas.map((c) => ({
+        chave: c.chave, titulo: c.titulo, descricao: c.descricao, itens: c.itens, estado: 'aguardando', tentativas: 0,
+      })));
+      expect(fila.map((f) => f.titulo)).toEqual(expect.arrayContaining(['Ideia de Cético', 'Ideia de Pragmático']));
+    } finally {
+      await repo.gravarTexto(sql, 'max_ideias_debate', '5');
+    }
+  });
+
+  it('rodada que falha no curador não enfileira nada', async () => {
+    await repo.gravarTexto(sql, 'max_ideias_debate', '1');
+    try {
+      await chegam('q3', 'q4');
+      const r = montar(clienteRodada({ curador: () => 'isso não é json' }), '2026-12-19');
+      const { rodada } = await r.diaria();
+      await r.aguardar(rodada.id);
+      expect((await r.ultima())!.estado).toBe('falhou');
+      expect((await sql`SELECT count(*)::int n FROM fila_analise WHERE rodada_id = ${rodada.id}`)[0].n).toBe(0);
+    } finally {
+      await repo.gravarTexto(sql, 'max_ideias_debate', '5');
+    }
+  });
+
   // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.
   it('custo da triagem usa o fator do horário: metade fora do pico, cheio no pico', async () => {
     await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;
