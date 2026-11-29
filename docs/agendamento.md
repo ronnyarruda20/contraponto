@@ -37,6 +37,8 @@ Token errado ou ausente: `401`.
   reenviar não duplica.
 - `link` só é mostrado como link se começar com `https://` ou `http://`.
 - Resposta `200`: `{"recebidos": N, "novos": M}`. Lote fora do formato: `400 {"erro": "..."}`.
+  Corpo acima de **8 MB**: `413` (dividir em lotes menores). Item com data ilegível não derruba o lote:
+  a data vira nula.
 
 ## 2. Disparar a rodada do dia
 
@@ -44,7 +46,9 @@ Token errado ou ausente: `401`.
 
 - `202` e `"nova": true`: a rodada começou agora, em segundo plano.
 - `200` e `"nova": false`: a rodada de hoje (fuso `America/Sao_Paulo`) já existe; nada é gasto de novo.
-- Se a rodada de hoje **falhou**, chamar de novo refaz (volta `202`).
+- Se a rodada de hoje **falhou**, chamar de novo refaz (volta `202`), **até 3 tentativas no dia** (campo
+  `tentativas`). Depois disso volta `200`, `"nova": false` e `"estado": "falhou"`: o sistema de fora avisa o
+  dono e **não** insiste em laço.
 
 A rodada considera os itens que chegaram **desde a última rodada que não falhou**. Sem item novo, ela
 termina `vazia` sem gastar nada.
@@ -68,7 +72,7 @@ São cerca de 41 chamadas à IA por dia. Medir o tempo da primeira rodada real; 
 
 ```json
 {
-  "id": 12, "dia": "2026-12-01", "estado": "pronta", "motivo": null,
+  "id": 12, "dia": "2026-12-01", "estado": "pronta", "motivo": null, "tentativas": 1,
   "itensConsiderados": 230, "itensTriados": [{"id": 991, "motivo": "..."}],
   "candidatas": [{"chave": "c1", "ideiaId": null, "titulo": "...", "descricao": "...", "itens": [991], "autores": ["Caçador"]}],
   "fios": [{"chave": "c1", "ideiaId": null, "titulo": "...", "votos": 3, "salaId": 40, "estado": "ok"}],
@@ -83,8 +87,9 @@ São cerca de 41 chamadas à IA por dia. Medir o tempo da primeira rodada real; 
 }
 ```
 
-Os custos acima não incluem as falas dos fios: cada fala guarda o próprio custo, e a página inicial do
-Contraponto mostra o total da rodada.
+Os custos acima (`custoTriagem`, `custoBrainstorm`, `custoCurador`) **não incluem as falas dos fios**, que são
+a maior parte das chamadas: cada fala guarda o próprio custo, e a página inicial do Contraponto mostra o total
+da rodada. Se o sistema de fora reportar custo, deixar claro que é parcial, ou mandar o link da página inicial.
 
 O texto do relatório, os títulos e os motivos vêm das IAs lendo itens de terceiros: ao repassar, tratar
 como texto puro, nunca como HTML ou comando.

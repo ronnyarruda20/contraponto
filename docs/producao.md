@@ -28,8 +28,8 @@ ao servidor e autorizar naquela conversa. ⛔ Segredo nenhum passa pelo chat: o 
 | 10 | Dono | **Ajustes**: colar o contexto do dono. |
 | 11 | Dono ou Claude | Backup diário no `crontab` e um teste de restauração (seção "Backup"). |
 | 12 | Dono | No sistema de fora, guardar o `ENTRADA_TOKEN` como credencial (no n8n: *Header Auth*, `Authorization: Bearer <token>`). |
-| 13 | Dono ou Claude | Montar o workflow diário seguindo [agendamento.md](agendamento.md): 06:00 de São Paulo, itens em lotes de até 2.000, disparo, espera de 60 s até o fim (até 45 min), relatório entregue ao dono como texto puro, aviso em caso de erro. |
-| 14 | Dono | Primeira rodada à mão pelo workflow: rodada `pronta`, relatório na página inicial, custo conferido contra a queda do saldo na DeepSeek. Rodar de novo no mesmo dia: `nova: false` e nenhum custo novo. |
+| 13 | Dono ou Claude | Montar o workflow diário seguindo [agendamento.md](agendamento.md): 06:00 de São Paulo, itens em lotes de até 2.000, disparo, espera de 60 s até o fim (até 45 min), relatório entregue ao dono como texto puro, aviso em caso de erro. **Com o gatilho agendado desligado** até o passo 14 passar. |
+| 14 | Dono | **Primeira rodada disparada à mão e acompanhada** (`curl` de [agendamento.md](agendamento.md) ou execução manual do workflow), olhando `/api/rodadas/ultima` a cada etapa. ⚠️ Ponto não verificado: o curador chama o modelo forte com raciocínio **e** modo JSON ao mesmo tempo; se a DeepSeek recusar a combinação, a rodada falha no último passo depois de pagar triagem, brainstorm e debates. Se falhar no `convergindo`, parar aqui e corrigir antes de gastar de novo (o dia aceita só 3 tentativas). Passou: rodada `pronta`, relatório na página inicial, custo total (página inicial, que soma as falas dos fios) conferido contra a queda do saldo na DeepSeek. Rodar de novo no mesmo dia: `nova: false` e nenhum custo novo. Só então ligar o gatilho agendado. |
 | 15 | Dono | Deixar rodar sozinho no dia seguinte e conferir a mensagem antes das 07:00. Anotar servidor, domínio, porta, horário e custos em `docs/00-estado.md` (fora do git). |
 
 ## Subir
