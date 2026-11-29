@@ -96,6 +96,8 @@ describe('tela do acervo', () => {
     expect((await t.app.request('/api/ideias/999999', t.comSessao())).status).toBe(404);
     expect((await t.app.request('/api/ideias/abc', t.comSessao())).status).toBe(404);
     expect((await t.app.request('/api/ideias/-1', t.comSessao())).status).toBe(404);
+    expect((await t.app.request('/api/ideias/1e2', t.comSessao())).status).toBe(404);
+    expect((await t.app.request('/api/ideias/0x10', t.comSessao())).status).toBe(404);
   });
 });
 
