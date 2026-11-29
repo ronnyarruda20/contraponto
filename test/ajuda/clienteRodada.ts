@@ -1,5 +1,5 @@
 // test/ajuda/clienteRodada.ts
-import type { Pedido, Resposta } from '../../src/deepseek/cliente.js';
+import { ErroDeepSeek, type Pedido, type Resposta } from '../../src/deepseek/cliente.js';
 
 const FRASES = [
   'achei demanda clara nesse sinal',
@@ -18,7 +18,7 @@ const DESCRICOES: Record<string, string> = {
 };
 
 export function clienteRodada(
-  op: { triagem?: (ids: number[]) => unknown; divergir?: (membro: string, itens: number[]) => unknown; curador?: (user: string) => unknown } = {},
+  op: { triagem?: (ids: number[]) => unknown; divergir?: (membro: string, itens: number[]) => unknown; curador?: (user: string) => unknown; falhaFala?: (user: string) => boolean } = {},
 ) {
   const chamadas = { triagem: 0, divergir: 0, votos: 0, falas: 0, notas: 0, curador: 0 };
   const uso = { entrada: 100, entradaCache: 0, saida: 50, raciocinio: 0 };
@@ -61,6 +61,7 @@ export function clienteRodada(
         );
       }
       chamadas.falas++;
+      if (op.falhaFala?.(user)) throw new ErroDeepSeek('api', 'falha simulada', false);
       const jaFalaram = user.match(/<<<FALA-/g)?.length ?? 0;
       return { texto: FRASES[jaFalaram % FRASES.length], uso, cortada: false };
     },

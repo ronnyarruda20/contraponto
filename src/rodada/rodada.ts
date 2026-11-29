@@ -209,16 +209,21 @@ export function criarRodadas(dep: {
       if (e instanceof ErroJSON) await marcar(id, { custo_curador: await custo(e.uso, modelos.forte) });
       throw new Error(`curador falhou: ${(e as Error).message}`);
     }
+    const custoCurador = await custo(cur.uso, modelos.forte); // antes de aplicar: depois do commit do acervo só resta marcar a rodada
     const aplicado = await aplicarCurador(sql, id, cur.valor);
     const relatorio: Relatorio = { texto: cur.valor.relatorio, contagens: aplicado.contagens, destaques: aplicado.destaques, notas, descartes: cur.valor.descartes };
-    await marcar(id, { estado: 'pronta', concluida_em: new Date(), custo_curador: await custo(cur.uso, modelos.forte), relatorio: sql.json(relatorio) });
+    await marcar(id, { estado: 'pronta', concluida_em: new Date(), custo_curador: custoCurador, relatorio: sql.json(relatorio) });
   }
 
   function disparar(id: number) {
     const p = processar(id)
       .then(() => {})
       .catch((e) => marcar(id, { estado: 'falhou', motivo: String((e as Error).message).slice(0, 500), concluida_em: new Date() }).then(() => {}))
-      .finally(() => trabalhos.delete(id));
+      // Último recurso: se até gravar a falha der erro, a tarefa de fundo não pode rejeitar solta (o Node derrubaria o app).
+      .catch((e) => console.error(`Rodada ${id}: não consegui gravar a falha da rodada:`, e))
+      .finally(() => {
+        if (trabalhos.get(id) === p) trabalhos.delete(id);
+      });
     trabalhos.set(id, p);
   }
 
@@ -232,13 +237,18 @@ export function criarRodadas(dep: {
       }
       const [existente] = await sql`SELECT id, estado FROM rodada WHERE dia = ${dia}`;
       const id = Number(existente.id);
-      if (existente.estado === 'falhou' && !trabalhos.has(id)) {
-        // Refaz do zero: os fios da tentativa anterior saem (as notas vão junto, por cascata); as salas ficam, como registro.
-        await sql`DELETE FROM rodada_fio WHERE rodada_id = ${id}`;
-        await marcar(id, { estado: 'triando', motivo: null, candidatas: sql.json([]), relatorio: null, concluida_em: null, criada_em: new Date() });
-        const rodada = await ler(id);
-        disparar(id);
-        return { rodada, nova: true };
+      if (existente.estado === 'falhou') {
+        // Reivindica o refazer numa instrução só: de duas chamadas ao mesmo tempo, só uma ganha.
+        const [ganha] = await sql`
+          UPDATE rodada SET estado = 'triando', motivo = NULL, candidatas = '[]'::jsonb, relatorio = NULL, concluida_em = NULL, criada_em = now()
+          WHERE id = ${id} AND estado = 'falhou' RETURNING id`;
+        if (ganha) {
+          // Refaz do zero: os fios da tentativa anterior saem (as notas vão junto, por cascata); as salas ficam, como registro.
+          await sql`DELETE FROM rodada_fio WHERE rodada_id = ${id}`;
+          const rodada = await ler(id);
+          disparar(id);
+          return { rodada, nova: true };
+        }
       }
       return { rodada: await ler(id), nova: false };
     },

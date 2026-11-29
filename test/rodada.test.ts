@@ -144,4 +144,45 @@ describe('rodada diária', () => {
     expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/brainstorm/), fios: [] });
     expect(cli.chamadas.falas).toBe(0);
   });
+
+  it('duas chamadas ao mesmo tempo num dia que falhou: só uma refaz', async () => {
+    await chegam('i', 'j');
+    let quebrado = true;
+    const cli = clienteRodada({ curador: () => (quebrado ? 'isso não é json' : { relatorio: 'ok', operacoes: [] }) });
+    const r = montar(cli, '2026-12-08');
+    await r.aguardar((await r.diaria()).rodada.id);
+    expect((await r.ultima())!.estado).toBe('falhou');
+    quebrado = false;
+    const antes = cli.chamadas.triagem;
+    const duas = await Promise.all([r.diaria(), r.diaria()]);
+    expect(duas.filter((d) => d.nova)).toHaveLength(1);
+    await r.aguardar(duas[0].rodada.id);
+    expect((await r.ultima())!.estado).toBe('pronta');
+    expect(cli.chamadas.triagem - antes).toBe(1);
+  });
+
+  it('sala que pausa por falha: o fio falha, os outros seguem e ele não ganha nota', async () => {
+    await chegam('k');
+    const cli = clienteRodada({ falhaFala: (user) => user.includes('vender diagnóstico pago') });
+    const r = montar(cli, '2026-12-09');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u.estado).toBe('pronta');
+    // c1 (Caçador) falha; c2, c3 e as ideias que já estavam no acervo seguem.
+    expect(u.fios.filter((f) => f.estado === 'falhou').map((f) => f.chave)).toEqual(['c1']);
+    expect(u.fios.length).toBeGreaterThan(2);
+    expect(u.fios.filter((f) => f.estado !== 'falhou').every((f) => f.estado === 'ok')).toBe(true);
+    const falhou = u.fios.find((f) => f.estado === 'falhou')!;
+    expect((await sql`SELECT count(*)::int n FROM rodada_nota WHERE rodada_id = ${u.id} AND chave = ${falhou.chave}`)[0].n).toBe(0);
+  });
+
+  it('todas as salas falham: a rodada falha', async () => {
+    await chegam('l');
+    const cli = clienteRodada({ falhaFala: () => true });
+    const r = montar(cli, '2026-12-10');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/debates/) });
+  });
 });
