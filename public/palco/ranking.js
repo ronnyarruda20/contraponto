@@ -1,9 +1,13 @@
 // Ranking das ideias (contrato de GET /api/ranking): leitura e textos, usados pela página do Acervo e pela
 // tela Ao vivo. Só lê. Os motivos são texto de IA: quem desenha usa textContent.
 
-// Quanto a ideia subiu ou caiu desde o ranking anterior. null = não estava nele.
-export function setaDe(variacao) {
-  if (variacao == null) return { texto: 'nova', classe: 'nova', leitura: 'entrou agora no ranking' };
+// Primeiro ranking da vida: nenhuma ideia tem variação, porque não há ranking anterior para comparar.
+export const semAnterior = (ideias) => !!ideias?.length && ideias.every((i) => i.variacao == null);
+
+// Quanto a ideia subiu ou caiu desde o ranking anterior. null = não estava nele: "estreia" (e não "nova",
+// que é um estado da ideia e aparece ao lado). No primeiro ranking não há o que marcar.
+export function setaDe(variacao, primeiro = false) {
+  if (variacao == null) return primeiro ? { texto: '', classe: 'sem', leitura: '' } : { texto: 'estreia', classe: 'nova', leitura: 'entrou agora no ranking' };
   if (variacao > 0) return { texto: '▲ ' + variacao, classe: 'subiu', leitura: `subiu ${variacao}` };
   if (variacao < 0) return { texto: '▼ ' + -variacao, classe: 'caiu', leitura: `caiu ${-variacao}` };
   return { texto: '=', classe: 'igual', leitura: 'manteve a posição' };

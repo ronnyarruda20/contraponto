@@ -3,7 +3,7 @@ import type { Sql } from '../src/db/conexao.js';
 import { appDeTeste } from './ajuda/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
 // @ts-expect-error módulo de navegador, sem tipos
-import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, notaTexto, pontosTexto, primeiras, quandoGerado, setaDe } from '../public/palco/ranking.js';
+import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, notaTexto, pontosTexto, primeiras, quandoGerado, semAnterior, setaDe } from '../public/palco/ranking.js';
 
 const base = { estado: 'pronto', geradoEm: '2026-11-30T04:33:10.000Z', origem: 'rodada', gerando: false, pendente: false, criterios: [], ideias: [] };
 
@@ -12,8 +12,16 @@ describe('ranking: textos da tela', () => {
     expect(setaDe(2)).toMatchObject({ texto: '▲ 2', classe: 'subiu' });
     expect(setaDe(-3)).toMatchObject({ texto: '▼ 3', classe: 'caiu' });
     expect(setaDe(0)).toMatchObject({ texto: '=', classe: 'igual' });
-    expect(setaDe(null)).toMatchObject({ texto: 'nova', classe: 'nova' });
-    expect(setaDe(undefined)).toMatchObject({ classe: 'nova' });
+    // "estreia", para não repetir o estado "nova" da ideia, que aparece ao lado
+    expect(setaDe(null)).toMatchObject({ texto: 'estreia', classe: 'nova' });
+    expect(setaDe(undefined)).toMatchObject({ texto: 'estreia' });
+    // no primeiro ranking da vida ninguém tem variação: não há o que marcar
+    expect(setaDe(null, true)).toMatchObject({ texto: '', classe: 'sem' });
+    expect(setaDe(2, true)).toMatchObject({ texto: '▲ 2' });
+    expect(semAnterior([{ variacao: null }, { variacao: null }])).toBe(true);
+    expect(semAnterior([{ variacao: null }, { variacao: 0 }])).toBe(false);
+    expect(semAnterior([])).toBe(false);
+    expect(semAnterior(undefined)).toBe(false);
   });
 
   it('pontos com uma casa, nota sem casa quando inteira, e traço para o que não tem nota', () => {

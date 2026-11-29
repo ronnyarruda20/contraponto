@@ -5,7 +5,7 @@ import { criarPalco } from '/palco/motor.js';
 import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, filaTemConteudo, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
 import { calor, citados } from '/palco/texto.js';
 import { criarVoz } from '/palco/voz.js';
-import { estadoDoRanking, lerRanking, pontosTexto, primeiras, setaDe } from '/palco/ranking.js';
+import { estadoDoRanking, lerRanking, pontosTexto, primeiras, semAnterior, setaDe } from '/palco/ranking.js';
 
 const INTERVALO_SALAS_MS = 5_000;
 const INTERVALO_MONITOR_MS = 30_000;
@@ -360,9 +360,9 @@ function desenharTop() {
   quadro.hidden = !ideias.length;
   arrumarLateral();
   if (quadro.hidden) return;
-  const ol = el('ol', 'rk-top');
+  const ol = el('ol', 'rk-top'), primeiro = semAnterior(ranking?.ideias);
   for (const i of ideias) {
-    const li = el('li'), seta = setaDe(i.variacao);
+    const li = el('li'), seta = setaDe(i.variacao, primeiro);
     const marca = el('span', 'rk-seta mono ' + seta.classe, seta.texto);
     marca.title = seta.leitura;
     li.append(el('strong', 'rk-pos mono', String(i.posicao)), el('span', 'rk-titulo', i.titulo), el('strong', 'rk-pontos mono', pontosTexto(i.pontos)), marca);

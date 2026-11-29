@@ -1,5 +1,5 @@
 // Grafo do acervo. Dado do curador e dos itens é de terceiros: só textContent, link só http(s).
-import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, lerRanking, notaTexto, pontosTexto, setaDe } from '/palco/ranking.js';
+import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, lerRanking, notaTexto, pontosTexto, semAnterior, setaDe } from '/palco/ranking.js';
 const CORES = { nova: '#7FB2FF', em_teste: '#FFB547', forte: '#3EE68B', morta: '#6B6488' };
 const NOMES = { nova: 'nova', em_teste: 'em teste', forte: 'forte', morta: 'morta' };
 const EVENTOS = {
@@ -221,11 +221,11 @@ let geradoAntesDoPedido = null, viuAndamento = false, reaberto = true, pedidoEm 
 const ESPERA_MAXIMA_MS = 15 * 60_000; // depois disso o pedido é dado por perdido, em vez de ficar preso
 const abertas = new Set();
 
-function linhaDoRanking(i, criterios) {
+function linhaDoRanking(i, criterios, primeiro) {
   const li = el('li', 'rk-item' + (i.estado === 'morta' ? ' morta' : ''));
   const b = el('button', 'rk-linha');
   b.type = 'button';
-  const seta = setaDe(i.variacao);
+  const seta = setaDe(i.variacao, primeiro);
   const pos = el('span', 'rk-pos');
   const marca = el('span', 'rk-seta mono ' + seta.classe, seta.texto);
   marca.title = seta.leitura;
@@ -288,7 +288,8 @@ function desenharRanking() {
     s.append(el('i', null, '×' + c.peso));
     return s;
   }), el('span', 'mono mudo rk-pontos', 'pontos'));
-  lista.replaceChildren(...ideias.map((i) => linhaDoRanking(i, criterios)));
+  const primeiro = semAnterior(ideias);
+  lista.replaceChildren(...ideias.map((i) => linhaDoRanking(i, criterios, primeiro)));
 }
 
 let relogioRanking = null;
