@@ -18,7 +18,7 @@ if (voltaram) console.log(`${voltaram} sala(s) voltaram como pausadas`);
 let maxParalelo = (await lerAjustes(sql)).maxParalelo;
 setInterval(async () => { maxParalelo = (await lerAjustes(sql).catch(() => ({ maxParalelo }))).maxParalelo; }, 30_000).unref();
 
-const cliente = criarCliente({ chave: cfg.deepseekApiKey, limite: () => maxParalelo });
+const cliente = criarCliente({ chave: cfg.deepseekApiKey, limite: () => maxParalelo, ...(cfg.deepseekUrl ? { url: cfg.deepseekUrl } : {}) });
 const executor = criarExecutor({ sql, cliente });
 const rodadas = criarRodadas({
   sql, cliente, executor,
@@ -26,6 +26,7 @@ const rodadas = criarRodadas({
 });
 const presas = await rodadas.recuperar();
 if (presas) console.log(`${presas} rodada(s) marcadas como falhou (o app reiniciou)`);
+if (cfg.deepseekUrl) { const u = new URL(cfg.deepseekUrl); console.log(`DEEPSEEK_URL ativo: ${u.protocol}//${u.host}`); }
 if (!cfg.entradaToken) console.log('ENTRADA_TOKEN vazio: entrada de itens e rodada diária desligadas');
 const app = criarApp({ sql, executor, cfg, rodadas });
 

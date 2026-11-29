@@ -16,12 +16,12 @@ export function layout(titulo: string, corpo: Html, scripts: Html | '' = ''): st
 
 export const dinheiro = (v: number | null) => (v == null ? 'sem preço' : `US$ ${v.toFixed(4).replace('.', ',')}`);
 
-export type Secao = 'salas' | 'acervo' | 'ajustes';
+export type Secao = 'salas' | 'acervo' | 'monitor' | 'ajustes';
 
 export function topo(atual: Secao): Html {
   const link = (href: string, nome: string, chave: Secao) =>
     html`<a class="nav${atual === chave ? ' ativo' : ''}" href="${href}">${nome}</a>`;
   return html`<header class="topo"><a class="marca" href="/">contraponto</a>
-  <nav class="navegacao">${link('/', 'Salas', 'salas')}${link('/acervo', 'Acervo', 'acervo')}${link('/ajustes', 'Ajustes', 'ajustes')}
+  <nav class="navegacao">${link('/', 'Salas', 'salas')}${link('/acervo', 'Acervo', 'acervo')}${link('/monitor', 'Monitor', 'monitor')}${link('/ajustes', 'Ajustes', 'ajustes')}
     <form method="post" action="/sair"><button class="botao-fantasma">Sair</button></form></nav></header>`;
 }

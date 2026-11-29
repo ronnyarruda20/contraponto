@@ -56,7 +56,11 @@ export function montarCurador(op: {
 
 const texto = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 
-export function validarCurador(dados: unknown, ideias: Map<number, EstadoIdeia>, itens: Set<number>): SaidaCurador {
+/** Título sem caixa, acento e pontuação, mas com TODAS as palavras em ordem ("para RH" e "para TI" são ideias diferentes). */
+const normalizarTitulo = (t: string) =>
+  t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter(Boolean).join(' ');
+
+export function validarCurador(dados: unknown, ideias: Map<number, EstadoIdeia>, itens: Set<number>, titulosAbertos: string[] = []): SaidaCurador {
   const d = dados as Record<string, unknown>;
   if (typeof d?.relatorio !== 'string') throw new Error('falta "relatorio" em texto');
   if (!Array.isArray(d.operacoes)) throw new Error('falta a lista "operacoes"');
@@ -64,6 +68,7 @@ export function validarCurador(dados: unknown, ideias: Map<number, EstadoIdeia>,
   const operacoes: Operacao[] = [];
   const refs = new Set<string>();
   const fundidas = new Set<number>();
+  const titulosVistos = new Set(titulosAbertos.map(normalizarTitulo).filter(Boolean));
   const aberta = (id: unknown) => typeof id === 'number' && ideias.has(id) && !fundidas.has(id);
   const soItens = (v: unknown) => (Array.isArray(v) ? [...new Set(v.map(Number).filter((n) => itens.has(n)))] : []);
 
@@ -75,6 +80,9 @@ export function validarCurador(dados: unknown, ideias: Map<number, EstadoIdeia>,
     if (o.op === 'criar') {
       const titulo = texto(o.titulo, 140), descricao = texto(o.descricao, 1200);
       if (!titulo || !descricao) { descartar('sem título ou descrição'); continue; }
+      const chave = normalizarTitulo(titulo);
+      if (chave && titulosVistos.has(chave)) { descartar('título repetido'); continue; }
+      if (chave) titulosVistos.add(chave);
       let ref = texto(o.ref, 20) || `n${i}`;
       if (refs.has(ref)) ref = `${ref}_${i}`;
       const relacoes = (Array.isArray(o.relacoes) ? o.relacoes : [])

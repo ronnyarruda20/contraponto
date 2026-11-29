@@ -7,9 +7,9 @@ export type ItemEntrada = {
 
 const MAX_ITENS = 2000;
 // Postgres text recusa NUL; sem tirar, o lote inteiro falha e o coletor reenvia o mesmo lote para sempre.
-const corta = (v: unknown, n: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\u0000/g, '').trim().slice(0, n) : '');
+export const corta = (v: unknown, n: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\u0000/g, '').trim().slice(0, n).toWellFormed() : '');
 // Campos que vão numa linha só dentro dos prompts.
-const umaLinha = (v: unknown, n: number) => corta(v, n * 4).replace(/[\r\n]+/g, ' ').trim().slice(0, n);
+export const umaLinha = (v: unknown, n: number) => corta(v, n * 4).replace(/[\r\n]+/g, ' ').trim().slice(0, n).toWellFormed();
 
 export function linkSeguro(v: unknown): string | null {
   if (typeof v !== 'string') return null;
@@ -17,7 +17,7 @@ export function linkSeguro(v: unknown): string | null {
   return /^https?:\/\//i.test(t) ? t.slice(0, 2000) : null;
 }
 
-function data(v: unknown): Date | null {
+export function data(v: unknown): Date | null {
   if (typeof v !== 'string' && typeof v !== 'number') return null;
   const d = new Date(v);
   const ano = d.getUTCFullYear();

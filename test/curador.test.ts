@@ -41,6 +41,37 @@ describe('validarCurador (sem banco)', () => {
     expect(s.descartes).toHaveLength(7);
   });
 
+  it('descarta criar com título repetido (aberta ou lote), sem refs soltas', () => {
+    const criar = (ref: string, titulo: string) => ({ op: 'criar', ref, titulo, descricao: 'D', teste: 't', motivo: 'm', itens: [], relacoes: [] });
+    const s = validarCurador({
+      relatorio: 'r',
+      destaques: ['n1', 'n2', 'n3'],
+      operacoes: [
+        criar('n1', 'Oficina de Automação!'),
+        criar('n2', 'Diagnóstico pago'),
+        criar('n3', 'diagnostico PAGO'),
+        { ...criar('n4', 'Outra coisa'), relacoes: [{ com: 'n1', tipo: 'apoia' }, { com: 'n3', tipo: 'apoia' }] },
+        criar('n5', '!!'),
+        criar('n6', '??'),
+      ],
+    }, ideias, itens, ['Oficina de automação']);
+    expect(s.operacoes.map((o) => (o as { ref: string }).ref)).toEqual(['n2', 'n4', 'n5', 'n6']);
+    expect(s.descartes.filter((d) => /título repetido/.test(d))).toHaveLength(2);
+    expect(s.destaques).toEqual(['n2']);
+    expect(s.operacoes[1]).toMatchObject({ relacoes: [] });
+  });
+
+  it('título que difere só em palavra curta ou em número não é repetido; variação de caixa, acento e pontuação é', () => {
+    const criar = (ref: string, titulo: string) => ({ op: 'criar', ref, titulo, descricao: 'D', teste: 't', motivo: 'm', itens: [], relacoes: [] });
+    const s = validarCurador({
+      relatorio: 'r',
+      operacoes: [criar('a', 'Automação com IA para RH'), criar('b', 'Plano de 30 dias'), criar('c', 'AUTOMAÇÃO, com IA: para RH!'), criar('d', 'Plano de 90 dias')],
+    }, ideias, itens, ['Automação com IA para TI', 'Plano de 90 dias']);
+    expect(s.operacoes.map((o) => (o as { ref: string }).ref)).toEqual(['a', 'b']);
+    const t = validarCurador({ relatorio: 'r', operacoes: [criar('x', 'automacao com ia para rh'), criar('y', 'AUTOMAÇÃO, com IA: para RH!')] }, ideias, itens);
+    expect(t.operacoes).toHaveLength(1);
+  });
+
   it('formato errado no topo lança', () => {
     expect(() => validarCurador({ operacoes: [] }, ideias, itens)).toThrow(/relatorio/);
     expect(() => validarCurador({ relatorio: 'r', operacoes: {} }, ideias, itens)).toThrow(/operacoes/);

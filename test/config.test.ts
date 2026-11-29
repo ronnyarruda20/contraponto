@@ -31,6 +31,14 @@ describe('lerConfig', () => {
     expect(c.modelos).toEqual(['a', 'b']);
   });
 
+  it('DEEPSEEK_URL é opcional, aparada, e só aceita http(s)', () => {
+    expect(lerConfig(base).deepseekUrl).toBeNull();
+    expect(lerConfig({ ...base, DEEPSEEK_URL: '  http://localhost:9000/chat \n' }).deepseekUrl).toBe('http://localhost:9000/chat');
+    expect(lerConfig({ ...base, DEEPSEEK_URL: '   ' }).deepseekUrl).toBeNull();
+    expect(() => lerConfig({ ...base, DEEPSEEK_URL: 'ftp://x' })).toThrow(/DEEPSEEK_URL/);
+    expect(() => lerConfig({ ...base, DEEPSEEK_URL: 'http://' })).toThrow(/DEEPSEEK_URL/);
+  });
+
   it('ENTRADA_TOKEN é opcional, mas curto é recusado', () => {
     expect(lerConfig(base).entradaToken).toBeNull();
     expect(lerConfig({ ...base, ENTRADA_TOKEN: 't'.repeat(32) }).entradaToken).toBe('t'.repeat(32));

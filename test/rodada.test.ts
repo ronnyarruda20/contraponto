@@ -113,8 +113,12 @@ describe('rodada diária', () => {
 
   it('recuperar marca como falhou o que ficou no meio', async () => {
     await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-05', 'debatendo')`;
+    // Rodada que falhou antes desta versão e deixou um fio debatendo para trás.
+    const [{ id: antiga }] = await sql`INSERT INTO rodada (dia, estado, motivo) VALUES ('2026-11-30', 'falhou', 'antiga') RETURNING id`;
+    await sql`INSERT INTO rodada_fio (rodada_id, chave, titulo, votos, estado) VALUES (${antiga}, 'c1', 'Presa', 1, 'debatendo')`;
     const r = montar(clienteRodada(), '2026-12-05');
     expect(await r.recuperar()).toBe(1);
+    expect((await sql`SELECT estado FROM rodada_fio WHERE rodada_id = ${antiga}`)[0].estado).toBe('falhou');
     expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/reiniciou/) });
   });
 
@@ -205,12 +209,68 @@ describe('rodada diária', () => {
     expect(cli.chamadas.triagem).toBe(triagens);
   });
 
+  it('rodada que falha depois de debater: os fios ok seguem ok e nenhum fica debatendo', async () => {
+    await chegam('f1', 'f2');
+    const cli = clienteRodada({ curador: () => 'isso não é json' });
+    const r = montar(cli, '2026-12-12');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u.estado).toBe('falhou');
+    expect(u.fios.length).toBeGreaterThan(0);
+    expect(u.fios.map((f) => f.estado)).toEqual(u.fios.map(() => 'ok'));
+  });
+
+  it('recuperar: fios debatendo da rodada que ficou no meio viram falhou', async () => {
+    const [{ id }] = await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-13', 'debatendo') RETURNING id`;
+    await sql`INSERT INTO rodada_fio (rodada_id, chave, titulo, votos, estado) VALUES (${id}, 'c1', 'A', 2, 'debatendo'), (${id}, 'c2', 'B', 1, 'debatendo'), (${id}, 'c3', 'C', 1, 'ok')`;
+    const r = montar(clienteRodada(), '2026-12-13');
+    expect(await r.recuperar()).toBe(1);
+    const u = (await r.ultima())!;
+    expect(u.estado).toBe('falhou');
+    expect(u.fios.map((f) => `${f.chave}:${f.estado}`).sort()).toEqual(['c1:falhou', 'c2:falhou', 'c3:ok']);
+  });
+
+  it('curador que repete o título de uma ideia do acervo: a rodada fica pronta, sem ideia nova, e o relatório traz o descarte', async () => {
+    await sql`INSERT INTO ideia (titulo, descricao, teste) VALUES ('Ideia Já do Acervo', 'D', 't')`;
+    const antes = (await sql`SELECT count(*)::int n FROM ideia`)[0].n;
+    await chegam('d1', 'd2');
+    const item = (await sql`SELECT id FROM item_externo ORDER BY id DESC LIMIT 1`)[0].id;
+    const cli = clienteRodada({
+      curador: () => ({ relatorio: 'Nada novo.', destaques: ['n1'], operacoes: [{ op: 'criar', ref: 'n1', titulo: 'ideia já do ACERVO', descricao: 'D', teste: 't', motivo: `item ${item}`, itens: [Number(item)], relacoes: [] }] }),
+    });
+    const r = montar(cli, '2026-12-14');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u.estado).toBe('pronta');
+    expect((await sql`SELECT count(*)::int n FROM ideia`)[0].n).toBe(antes);
+    expect(u.relatorio!.descartes.join(' ')).toMatch(/título repetido/);
+    expect(u.relatorio!.contagens.nasceram).toBe(0);
+  });
+
+  it('falha enquanto os fios debatem (disparar): a rodada e os fios falham juntos', async () => {
+    await chegam('g1', 'g2');
+    const cli = clienteRodada();
+    const real = criarExecutor({ sql, cliente: cli });
+    const quebrado = { ...real, ocioso: () => Promise.reject(new Error('quebrou no debate')) };
+    const r = criarRodadas({ sql, cliente: cli, executor: quebrado, modelos, agora: () => new Date('2026-12-15T12:00:00Z') });
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/quebrou/) });
+    expect(u.fios.length).toBeGreaterThan(0);
+    expect(u.fios.map((f) => f.estado)).toEqual(u.fios.map(() => 'falhou'));
+    // As salas abertas seguem rodando: espera todas terminarem antes de o arquivo fechar o banco.
+    for (const f of u.fios) await real.ocioso(f.salaId!);
+  });
+
   // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.
   it('custo da triagem usa o fator do horário: metade fora do pico, cheio no pico', async () => {
     await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;
     // Uma chamada de triagem: 100 entrada * 1 + 50 saída * 2 = 200 / 1e6 = 0,0002 a preço cheio.
     await chegam('p1');
-    const fora = montar(clienteRodada(), '2026-12-14'); // segunda 12:00 UTC: fora do pico
+    const fora = montar(clienteRodada(), '2026-12-21'); // segunda 12:00 UTC: fora do pico
     const r1 = await fora.diaria();
     await fora.aguardar(r1.rodada.id);
     expect((await fora.ultima())!.custoTriagem).toBeCloseTo(0.0001, 12);
@@ -218,7 +278,7 @@ describe('rodada diária', () => {
     await chegam('p2');
     const cli = clienteRodada();
     const executor = criarExecutor({ sql, cliente: cli });
-    const pico = criarRodadas({ sql, cliente: cli, executor, modelos, agora: () => new Date('2026-12-15T07:00:00Z') }); // terça 07:00 UTC: pico
+    const pico = criarRodadas({ sql, cliente: cli, executor, modelos, agora: () => new Date('2026-12-22T07:00:00Z') }); // terça 07:00 UTC: pico
     const r2 = await pico.diaria();
     await pico.aguardar(r2.rodada.id);
     expect((await pico.ultima())!.custoTriagem).toBeCloseTo(0.0002, 12);

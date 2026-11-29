@@ -13,7 +13,7 @@ let sql: Sql;
 let app: ReturnType<typeof criarApp>;
 let rodadas: ReturnType<typeof criarRodadas>;
 let cookie = '';
-const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40) };
+const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40), deepseekUrl: null };
 
 beforeAll(async () => {
   sql = await bancoDeTeste();
@@ -116,6 +116,28 @@ describe('entrada e rodada (token)', () => {
     const r = await app.request('/api/entrada/itens', comToken({ method: 'POST', body: JSON.stringify({ origem: 'X Y', itens: [] }) }));
     expect(r.status).toBe(400);
     expect((await r.json()).erro).toMatch(/origem/);
+  });
+
+  it('estado do coletor: sem token 401; com token grava e responde o número de fontes', async () => {
+    const corpo = JSON.stringify({ origem: 'coletor', total_itens: 9, fontes: [{ fonte: 'feed-a', ok: true, lidos: 3 }, { fonte: 'feed-b', ok: false, erro: 'timeout' }] });
+    expect((await app.request('/api/entrada/estado', { method: 'POST', body: corpo })).status).toBe(401);
+    const r = await app.request('/api/entrada/estado', comToken({ method: 'POST', body: corpo }));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ fontes: 2 });
+    const [{ n }] = await sql`SELECT count(*)::int n FROM coletor_fonte WHERE origem = 'coletor'`;
+    expect(n).toBe(2);
+  });
+
+  it('estado do coletor fora do formato: 400 com o motivo; acima de 1 MB: 413; sem ENTRADA_TOKEN: 503', async () => {
+    const ruim = await app.request('/api/entrada/estado', comToken({ method: 'POST', body: JSON.stringify({ origem: 'coletor', fontes: 'x' }) }));
+    expect(ruim.status).toBe(400);
+    expect((await ruim.json()).erro).toMatch(/fontes/);
+    const grande = JSON.stringify({ origem: 'coletor', fontes: [{ fonte: 'a', erro: 'y'.repeat(1024 * 1024 + 10) }] });
+    const r = await app.request('/api/entrada/estado', comToken({ method: 'POST', body: grande }));
+    expect(r.status).toBe(413);
+    expect(await r.json()).toEqual({ erro: 'retrato grande demais' });
+    const semToken = criarApp({ sql, executor: criarExecutor({ sql, cliente: clienteRodada() }), cfg: { ...cfg, entradaToken: null }, rodadas });
+    expect((await semToken.request('/api/entrada/estado', { method: 'POST', body: '{}' })).status).toBe(503);
   });
 
   it('resultado de teste exige sessão e efeito válido', async () => {
