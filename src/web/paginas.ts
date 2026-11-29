@@ -88,18 +88,23 @@ export function cartaoSintese(salaId: number): Html {
 export function paginaSala(s: SalaCompleta): string {
   const membros = s.membros.map((m) => ({ id: m.id, nome: m.nome, papel: m.papel, cor: corDaVoz(m.ordem) }));
   return layout(s.titulo, html`
+<link rel="stylesheet" href="/palco/palco-vivo.css">
 <header class="topo"><a class="marca" href="/">contraponto</a>
   <span class="pilula mono"><i class="ponto" id="ponto"></i><span id="gasto">US$ 0,0000</span> · <span id="nfalas">0</span> falas</span></header>
 <main class="sala" data-sala="${s.id}">
   <p class="mono mudo centro-texto" id="estado">${s.estado}</p>
   <h1 class="titulo-sala">${s.titulo}</h1>
-  <div class="palco" id="palco">${membros.map((m) => html`
-    <div class="voz" data-id="${m.id}" style="--cor:${m.cor}">
-      <div class="avatar">${m.nome.slice(0, 1).toUpperCase()}</div>
-      <strong>${m.nome}</strong><span class="mono mudo">${m.papel}</span>
-    </div>`)}</div>
-  <article class="vidro fala-atual" id="atual"><p class="mudo">Aperte "Começar" para a sala conversar.</p></article>
+  <div class="cena" id="cena">
+    <div class="palco-modelos" id="modelos" role="group" aria-label="Disposição do palco">
+      <button type="button" data-disposicao="anfiteatro" aria-pressed="true">Anfiteatro</button>
+      <button type="button" data-disposicao="constelacao" aria-pressed="false">Constelação</button>
+      <button type="button" data-disposicao="mesa" aria-pressed="false">Mesa redonda</button>
+    </div>
+    <div class="palco" id="palco" aria-label="Vozes da sala"><svg class="palco-fios" id="fios" aria-hidden="true"></svg></div>
+    <article class="vidro fala-atual" id="atual"><p class="mudo">Aperte "Começar" para a sala conversar.</p></article>
+  </div>
   <ol class="historico" id="historico"></ol>
+  <div class="partitura" id="partitura" aria-label="Partitura da conversa"></div>
   ${cartaoSintese(s.id)}
   <div class="acoes" id="acoes">
     <button class="botao" data-acao="iniciar">Começar</button>
@@ -112,5 +117,5 @@ export function paginaSala(s: SalaCompleta): string {
     <button class="botao">Enviar</button>
   </form>
 </main>
-<script id="membros" type="application/json">${JSON.stringify(membros)}</script>`, html`<script src="/sala.js"></script>`);
+<script id="membros" type="application/json">${JSON.stringify(membros)}</script>`, html`<script type="module" src="/sala.js"></script>`);
 }

@@ -49,6 +49,7 @@ export function criarApp(dep: {
   });
   app.use('/palco.css', serveStatic({ root: './public' }));
   app.use('/sala.js', serveStatic({ root: './public' }));
+  app.use('/palco/*', serveStatic({ root: './public' }));
   app.use('/acervo.js', serveStatic({ root: './public' }));
   app.use('/monitor.js', serveStatic({ root: './public' }));
   app.use('/vendor/cytoscape.min.js', serveStatic({

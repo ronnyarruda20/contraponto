@@ -106,7 +106,7 @@ export function constelacao(n, largura, altura, { grupos } = {}) {
     });
     x += 2 * r + c * 0.9 + sobra;
   });
-  return { assentos: comDiametros(pts, grupoDe, 52, largura, altura), falante: null, guias: [] };
+  return { assentos: comDiametros(pts, grupoDe, n <= 8 ? 88 : 52, largura, altura), falante: null, guias: [] };
 }
 
 export function mesa(n, largura, altura) {
@@ -124,7 +124,7 @@ export function mesa(n, largura, altura) {
     pts.push(em(i));
   }
   const guia = `M ${(cx - rx).toFixed(1)} ${cy.toFixed(1)} A ${rx.toFixed(1)} ${ry.toFixed(1)} 0 1 1 ${(cx + rx).toFixed(1)} ${cy.toFixed(1)} A ${rx.toFixed(1)} ${ry.toFixed(1)} 0 1 1 ${(cx - rx).toFixed(1)} ${cy.toFixed(1)}`;
-  return { assentos: comDiametros(pts, Array(n).fill(0), 52, largura, altura), falante: null, guias: [guia] };
+  return { assentos: comDiametros(pts, Array(n).fill(0), n <= 8 ? 72 : 52, largura, altura), falante: null, guias: [guia] };
 }
 
 export const DISPOSICOES = { anfiteatro, constelacao, mesa };

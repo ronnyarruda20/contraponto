@@ -30,7 +30,7 @@ describe('tela da sala: síntese', () => {
     expect(p).toContain('id="placar"');
     expect(p).toContain('<button class="botao-fantasma" id="refazer">Refazer síntese</button>');
     expect(p).toContain(`<a class="botao-fantasma" href="/salas/${vazia}/exportar.md">Exportar .md</a>`);
-    expect(p).toContain('<script src="/sala.js"></script>');
+    expect(p).toContain('<script type="module" src="/sala.js"></script>');
     // O cartão vem logo depois do #historico e antes do #acoes, que não mudam.
     expect(p.indexOf('id="historico"')).toBeLessThan(p.indexOf('id="sintese"'));
     expect(p.indexOf('id="sintese"')).toBeLessThan(p.indexOf('id="acoes"'));
