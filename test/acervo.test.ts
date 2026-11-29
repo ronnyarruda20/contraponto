@@ -46,6 +46,24 @@ describe('acervo', () => {
 });
 
 describe('textos para prompt', () => {
+  it('a janela de eventos é por autor: o resultado do dono não sai por causa das revisões da fila', async () => {
+    const id = await ideia('Com revisões', 'nova', 50);
+    await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${id}, 'resultado_teste', '3 de 5 pagariam', 'dono')`;
+    for (let i = 1; i <= 5; i++) await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${id}, 'revisao', ${`revisão ${i}`}, 'fila')`;
+    const [i] = (await acervo.ideiasAbertas(sql, 50)).filter((x) => x.id === id);
+    expect(i.eventos.map((e) => `${e.autor}:${e.motivo}`)).toEqual(['curador:motivo de Com revisões', 'dono:3 de 5 pagariam', 'fila:revisão 5']);
+  });
+
+  it('a janela por autor guarda até 3 do curador e 3 do dono, os mais recentes, em ordem de id', async () => {
+    const id = await ideia('Muitos eventos', 'nova', 49);
+    for (let i = 1; i <= 4; i++) {
+      await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${id}, 'reforcada', ${`c${i}`}, 'curador')`;
+      await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${id}, 'resultado_teste', ${`d${i}`}, 'dono')`;
+    }
+    const [i] = (await acervo.ideiasAbertas(sql, 50)).filter((x) => x.id === id);
+    expect(i.eventos.map((e) => e.motivo)).toEqual(['c2', 'd2', 'c3', 'd3', 'c4', 'd4']);
+  });
+
   it('descreve itens e acervo com ids citáveis', () => {
     expect(descreverItens([{ id: 7, fonte: 'hn', titulo: 'T', resumo: 'R', link: 'https://x', motivo: 'M' }]))
       .toBe('[item #7] (hn) T\nR\nPor que entrou: M\nLink: https://x');

@@ -401,6 +401,46 @@ describe('correções da revisão', () => {
   });
 });
 
+describe('com a revisão do ranking ligada (o padrão de produção)', () => {
+  beforeEach(async () => {
+    await repo.gravarTexto(sql, 'fila_rever_ranking', '1');
+    await sql`DELETE FROM ranking`;
+    // Um ranking pronto e recente, com uma ideia que poderia ser revista: a revisão não pode passar na frente de nada.
+    const [i] = await sql`INSERT INTO ideia (titulo, descricao, teste) VALUES (${`Ideia ranqueada ${Math.random()}`}, 'd', 't') RETURNING id`;
+    const [r] = await sql`INSERT INTO ranking (origem, estado, criado_em, concluido_em) VALUES ('rodada', 'pronto', ${min(-120)}, ${min(-120)}) RETURNING id`;
+    const notas = { pagador: 5, tamanho: 5, diferencial: 5, teste: 5, encaixe: 5 };
+    await sql`INSERT INTO ranking_ideia (ranking_id, ideia_id, posicao, pontos, criterios, por_membro) VALUES (${r.id}, ${i.id}, 1, 50, ${sql.json(notas)}, ${sql.json([])})`;
+  });
+
+  it('intervalo: conta do último início e, passado, analisa a proposta nova (não uma revisão)', async () => {
+    await ligar(15);
+    const feito = await enfileirar('Feito');
+    await sql`UPDATE fila_analise SET estado = 'ok', iniciada_em = ${min(-10)}, concluida_em = now() WHERE id = ${feito}`;
+    const a = await enfileirar('A');
+    const { fila } = montar();
+    expect(await fila.tick()).toBe('esperando o intervalo');
+    expect((await fila.estado()).proximaEm).toBe(min(5).toISOString());
+    const depois = montar(clienteRodada({ curador: curadorCria('Ideia do intervalo com revisão') }), () => min(6));
+    expect(await depois.fila.tick()).toBe('iniciou');
+    await depois.fila.aguardar();
+    expect((await item(a)).estado).toBe('ok');
+    expect((await sql`SELECT count(*)::int n FROM fila_analise WHERE tipo = 'revisao'`)[0].n).toBe(0);
+  });
+
+  it('teto: segura a proposta e a revisão', async () => {
+    await ligar(15, 1);
+    const hoje = await enfileirar('Hoje');
+    await sql`UPDATE fila_analise SET estado = 'ok', iniciada_em = ${min(-60)}, concluida_em = now(), custo_usd = 1 WHERE id = ${hoje}`;
+    const espera = await enfileirar('Espera');
+    const { fila } = montar();
+    expect(await fila.tick()).toBe('teto do dia atingido');
+    expect((await item(espera)).estado).toBe('aguardando');
+    await sql`DELETE FROM fila_analise WHERE id = ${espera}`;
+    expect(await fila.tick()).toBe('teto do dia atingido');
+    expect((await sql`SELECT count(*)::int n FROM fila_analise WHERE tipo = 'revisao'`)[0].n).toBe(0);
+  });
+});
+
 describe('recuperar', () => {
   it('na primeira vez o item volta para a fila; na segunda, falha. O gasto da sala interrompida fica no item', async () => {
     const id = await enfileirar('Interrompida');

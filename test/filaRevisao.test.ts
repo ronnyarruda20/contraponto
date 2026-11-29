@@ -4,6 +4,7 @@ import type { Sql } from '../src/db/conexao.js';
 import * as repo from '../src/db/repositorio.js';
 import { lerEstadoSintese } from '../src/db/sintese.js';
 import { criarFila } from '../src/fila/fila.js';
+import { lerIdeiaRevisao } from '../src/fila/revisao.js';
 import { criarExecutor } from '../src/sala/executor.js';
 import { gravarAjustesFila, lerAjustesFila, prenderFila } from '../src/web/ajustes.js';
 import { appDeTeste } from './ajuda/app.js';
@@ -25,9 +26,16 @@ const T = new Date('2026-12-21T12:00:00Z');
 const min = (n: number) => new Date(T.getTime() + n * 60_000);
 
 type Rk = { pedir(origem: 'fila'): Promise<void> };
-function montar(cli = clienteRodada(), agora = () => T, op: { ranking?: Rk; executor?: ReturnType<typeof criarExecutor> } = {}) {
+type Escolha = { ideiaId: number; foco: 'pagador' | 'tamanho' | 'diferencial' | 'teste' | 'encaixe' } | null;
+function montar(
+  cli = clienteRodada(), agora = () => T,
+  op: { ranking?: Rk; executor?: ReturnType<typeof criarExecutor>; escolhaRevisao?: (padrao: Escolha) => Promise<Escolha> } = {},
+) {
   const executor = op.executor ?? criarExecutor({ sql, cliente: cli, agora, modeloRelator: 'deepseek-v4-pro' });
-  return { fila: criarFila({ sql, cliente: cli, executor, modelos, agora, ...(op.ranking ? { ranking: op.ranking } : {}) }), executor, cli };
+  return {
+    fila: criarFila({ sql, cliente: cli, executor, modelos, agora, ...(op.ranking ? { ranking: op.ranking } : {}), ...(op.escolhaRevisao ? { escolhaRevisao: op.escolhaRevisao } : {}) }),
+    executor, cli,
+  };
 }
 const ligar = (intervaloMin = 15, tetoUsdDia = 1) => gravarAjustesFila(sql, { ligada: true, intervaloMin, tetoUsdDia });
 const rever = (v: boolean) => sql`UPDATE ajuste SET valor = ${v ? '1' : '0'} WHERE chave = 'fila_rever_ranking'`;
@@ -252,7 +260,9 @@ describe('análise de uma revisão', () => {
     expect(cli.chamadas.falas).toBeGreaterThan(0);
 
     const ev = await eventos(a);
-    expect(ev.at(-1)).toEqual({ tipo: 'revisao', autor: 'fila', rodada_id: null, motivo: `Revisão de "Diferencial" (média 3,5 no ranking): ${SINTESE_FALSA.veredito}` });
+    expect(ev.at(-1)).toEqual({ tipo: 'revisao', autor: 'fila', rodada_id: null, motivo: `Revisão de "Diferencial": ${SINTESE_FALSA.veredito}` });
+    // A nota do ranking fica só no assunto da sala: no histórico, o ranking seguinte se ancoraria nela.
+    expect(ev.at(-1)!.motivo).not.toMatch(/média/);
     expect(await sql`SELECT estado, forca FROM ideia WHERE id = ${a}`).toEqual([{ estado: 'em_teste', forca: 3 }]);
 
     const s = await lerEstadoSintese(sql, Number(r.sala_id));
@@ -291,7 +301,7 @@ describe('análise de uma revisão', () => {
     expect(r.resultado.texto).toMatch(/sem síntese/);
     const ev = (await eventos(a)).at(-1)!;
     expect(ev).toMatchObject({ tipo: 'revisao', autor: 'fila' });
-    expect(ev.motivo).toMatch(/^Revisão de "Quem paga" \(média 7 no ranking\): .*sem síntese/);
+    expect(ev.motivo).toMatch(/^Revisão de "Quem paga": .*sem síntese/);
     expect(r.custo_usd).not.toBeNull();
   });
 
@@ -446,5 +456,170 @@ describe('ajustes: rever o ranking', () => {
     expect((await lerAjustesFila(sql)).reverRanking).toBe(true);
     // Mexer só na caixa da revisão não liga a fila.
     expect((await lerAjustesFila(sql)).ligada).toBe(false);
+  });
+});
+
+describe('correções da revisão', () => {
+  /** Uma revisão já feita, com o custo dado (iniciada uma hora antes de T, por padrão, para o intervalo não segurar). */
+  async function revisaoFeita(ideiaId: number, custo: number, quando = min(-60)) {
+    await sql`INSERT INTO fila_analise (chave, titulo, descricao, tipo, ideia_id, foco, estado, iniciada_em, concluida_em, custo_usd, criada_em)
+      VALUES (${`r${ideiaId}-encaixe-x${Math.random()}`}, 't', 'd', 'revisao', ${ideiaId}, 'encaixe', 'ok', ${quando}, now(), ${custo}, ${quando})`;
+  }
+
+  it('lerIdeiaRevisao: janela por autor, 5 do curador, 5 do dono e 2 da fila, os mais recentes em ordem de id', async () => {
+    const a = await novaIdeia('Muitos eventos');
+    for (let i = 1; i <= 6; i++) {
+      await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${a}, 'reforcada', ${`c${i}`}, 'curador')`;
+      await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${a}, 'resultado_teste', ${`d${i}`}, 'dono')`;
+    }
+    await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${a}, 'resultado_teste', 'd7', 'dono')`;
+    for (let i = 1; i <= 3; i++) await sql`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${a}, 'revisao', ${`f${i}`}, 'fila')`;
+    const i = (await lerIdeiaRevisao(sql, a))!;
+    expect(i.eventos.map((e) => e.motivo)).toEqual(['c2', 'c3', 'd3', 'c4', 'd4', 'c5', 'd5', 'c6', 'd6', 'd7', 'f2', 'f3']);
+  });
+
+  it('reserva: com as revisões de hoje somando metade do teto, não cria revisão, mas analisa proposta nova', async () => {
+    await ligar(15, 1);
+    const a = await novaIdeia('Kit escolar');
+    const b = await novaIdeia('Marmita fit');
+    await rankingPronto([{ id: a }, { id: b }]);
+    await revisaoFeita(a, 0.5);
+    const { fila } = montar(clienteRodada({ curador: curadorCria('Ideia da proposta') }));
+    expect(await fila.tick()).toBe('fila vazia: as revisões de hoje já usaram a parte delas do teto');
+    expect((await fila.estado()).motivoParada).toBe('fila vazia: as revisões de hoje já usaram a parte delas do teto');
+    expect(await revisoes()).toHaveLength(1);
+    const nova = await enfileirar('Proposta do dia');
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect(await item(nova)).toMatchObject({ estado: 'ok' });
+    // Abaixo da metade, a revisão volta a ser criada.
+    await sql`UPDATE fila_analise SET custo_usd = 0.49 WHERE tipo = 'revisao'`;
+    await sql`UPDATE fila_analise SET custo_usd = 0, iniciada_em = ${min(-60)} WHERE id = ${nova}`;
+    const outra = montar().fila;
+    expect(await outra.tick()).toBe('iniciou');
+    await outra.aguardar();
+  });
+
+  it('a reserva conta só as revisões de hoje em São Paulo', async () => {
+    await ligar(15, 1);
+    const a = await novaIdeia('Kit escolar');
+    await rankingPronto([{ id: a }]);
+    // 02:00Z do dia 21 = 23:00 do dia 20 em São Paulo: é de ontem.
+    await revisaoFeita(a, 0.9, new Date('2026-12-21T02:00:00Z'));
+    const { fila } = montar();
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+  });
+
+  it('antes das 03:00 de São Paulo, sem a rodada de hoje terminada, não cria; com ela pronta, cria', async () => {
+    await ligar();
+    const a = await novaIdeia('Kit escolar');
+    // 05:30Z = 02:30 em São Paulo.
+    const cedo = new Date('2026-12-21T05:30:00Z');
+    await rankingPronto([{ id: a }], new Date('2026-12-20T20:00:00Z'));
+    const { fila } = montar(clienteRodada(), () => cedo);
+    expect(await fila.tick()).toBe('fila vazia: as revisões esperam a rodada de hoje');
+    expect((await fila.estado()).motivoParada).toBe('fila vazia: as revisões esperam a rodada de hoje');
+    // A rodada de ontem não serve.
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-20', 'pronta')`;
+    expect(await fila.tick()).toBe('fila vazia: as revisões esperam a rodada de hoje');
+    expect(await revisoes()).toHaveLength(0);
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-21', 'pronta')`;
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect(await revisoes()).toHaveLength(1);
+  });
+
+  it('rodada de hoje vazia ou que falhou também libera a revisão', async () => {
+    await ligar();
+    const a = await novaIdeia('Kit escolar');
+    const cedo = new Date('2026-12-21T05:30:00Z');
+    await rankingPronto([{ id: a }], new Date('2026-12-20T20:00:00Z'));
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-21', 'falhou')`;
+    const um = montar(clienteRodada(), () => cedo).fila;
+    expect(await um.tick()).toBe('iniciou');
+    await um.aguardar();
+    await sql`DELETE FROM fila_analise`;
+    await sql`UPDATE rodada SET estado = 'vazia'`;
+    const dois = montar(clienteRodada(), () => cedo).fila;
+    expect(await dois.tick()).toBe('iniciou');
+    await dois.aguardar();
+  });
+
+  it('às 03:01 de São Paulo, sem rodada nenhuma, cria', async () => {
+    await ligar();
+    const a = await novaIdeia('Kit escolar');
+    await rankingPronto([{ id: a }], new Date('2026-12-20T20:00:00Z'));
+    expect(await montar(clienteRodada(), () => new Date('2026-12-21T05:59:00Z')).fila.tick()).toBe('fila vazia: as revisões esperam a rodada de hoje');
+    const { fila } = montar(clienteRodada(), () => new Date('2026-12-21T06:01:00Z'));
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+  });
+
+  it('teto: o custo dos rankings pedidos pela fila hoje entra no gasto; os da rodada e os manuais, não', async () => {
+    await ligar(15, 1);
+    const ranking = (origem: string, custo: number, criado: Date) =>
+      sql`INSERT INTO ranking (origem, estado, custo_usd, criado_em, concluido_em) VALUES (${origem}, 'pronto', ${custo}, ${criado}, ${criado})`;
+    await ranking('rodada', 5, min(-30));
+    await ranking('manual', 5, min(-20));
+    // 02:00Z do dia 21 = dia 20 em São Paulo: de ontem.
+    await ranking('fila', 5, new Date('2026-12-21T02:00:00Z'));
+    await ranking('fila', 0.4, min(-10));
+    await enfileirar('Proposta');
+    const { fila } = montar(clienteRodada({ curador: curadorCria('Ideia do teto') }));
+    expect((await fila.estado()).gastoHojeUsd).toBeCloseTo(0.4, 12);
+    const t = await appDeTeste(sql, { agora: () => T });
+    expect((await (await t.app.request('/api/fila', t.comSessao())).json()).gastoHojeUsd).toBeCloseTo(0.4, 12);
+    await ranking('fila', 0.6, min(-5));
+    expect(await fila.tick()).toBe('teto do dia atingido');
+    expect((await fila.estado()).gastoHojeUsd).toBeCloseTo(1, 12);
+  });
+
+  it('trava: duas instâncias que escolheriam ideias diferentes ao mesmo tempo criam uma revisão só', async () => {
+    await ligar();
+    const a = await novaIdeia('Kit escolar');
+    const b = await novaIdeia('Marmita fit');
+    await rankingPronto([{ id: a }, { id: b }]);
+    // Cada instância força uma ideia e espera a outra chegar ao mesmo ponto (até 300 ms): sem a trava, as duas inserem.
+    let chegaram = 0;
+    let soltar!: () => void;
+    const juntas = new Promise<void>((ok) => (soltar = ok));
+    const forcar = (ideiaId: number) => async (): Promise<Escolha> => {
+      if (++chegaram === 2) soltar();
+      await Promise.race([juntas, new Promise((ok) => setTimeout(ok, 300))]);
+      return { ideiaId, foco: 'pagador' };
+    };
+    const um = montar(clienteRodada(), () => T, { escolhaRevisao: forcar(a) }).fila;
+    const dois = montar(clienteRodada(), () => T, { escolhaRevisao: forcar(b) }).fila;
+    const r = await Promise.all([um.tick(), dois.tick()]);
+    expect(r.filter((x) => x === 'iniciou')).toHaveLength(1);
+    await Promise.all([um.aguardar(), dois.aguardar()]);
+    expect(await revisoes()).toHaveLength(1);
+  });
+
+  it('virada do dia no banco: revisão criada às 02:30Z conta como o dia anterior em São Paulo', async () => {
+    await ligar();
+    const a = await novaIdeia('Kit escolar');
+    await rankingPronto([{ id: a, criterios: { teste: 3 } }], new Date('2026-12-21T20:00:00Z'));
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-21', 'pronta'), ('2026-12-22', 'pronta')`;
+    // 02:30Z do dia 22 = 23:30 do dia 21 em São Paulo.
+    await revisaoFeita(a, 0.01, new Date('2026-12-22T02:30:00Z'));
+    await sql`UPDATE fila_analise SET foco = 'teste' WHERE tipo = 'revisao'`;
+    // Ainda dia 21 em São Paulo (23:50): a ideia já foi revista hoje.
+    expect(await montar(clienteRodada(), () => new Date('2026-12-22T02:50:00Z')).fila.tick())
+      .toBe('fila vazia: todas as ideias do ranking já foram revistas hoje');
+    // Dia 22 em São Paulo: pode rever de novo (outro critério, pela regra dos 7 dias).
+    const { fila } = montar(clienteRodada(), () => new Date('2026-12-22T12:00:00Z'));
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect((await revisoes()).map((r) => r.foco)).toEqual(['teste', 'pagador']);
+  });
+
+  it('estado(): com revisão disponível e a fila pronta para rodar, motivoParada é null', async () => {
+    await ligar();
+    const a = await novaIdeia('Kit escolar');
+    await rankingPronto([{ id: a }]);
+    expect(await montar().fila.estado()).toMatchObject({ motivoParada: null, proximaEm: null, reverRanking: true, atual: null, aguardando: { total: 0 } });
+    expect(await revisoes()).toHaveLength(0);
   });
 });

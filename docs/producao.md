@@ -161,3 +161,11 @@ Segredos do repositório (Settings → Secrets → Actions): `VPS_CHAVE` (chave 
 
 ⚠️ A volta para a imagem anterior não desfaz migração de banco: migrações novas precisam continuar compatíveis com o
 código anterior (acrescentar coluna ou tabela, nunca apagar no mesmo deploy).
+
+Voltar para uma versão de antes da fila de revisões (Plano 10) com revisão pendente: a versão antiga não sabe o que é
+uma revisão e analisaria o item como proposta nova (sala, notas e curador, que pode mexer no acervo). Antes de subir a
+imagem antiga, marque como falhas as revisões aguardando ou analisando:
+
+```sql
+UPDATE fila_analise SET estado='falhou', motivo='volta de versão', concluida_em=now() WHERE tipo='revisao' AND estado IN ('aguardando','analisando');
+```

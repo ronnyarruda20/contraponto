@@ -18,7 +18,7 @@ import { lerAjustesFila } from '../web/ajustes.js';
 import { lerEstadoSintese } from '../db/sintese.js';
 import { lerEstadoRanking } from '../ranking/ranking.js';
 import { CRITERIOS } from '../ranking/motor.js';
-import { formatarMedia, lerIdeiaRevisao, lerParaRevisao, nomeCriterio } from './revisao.js';
+import { barreiraRevisao, formatarMedia, lerIdeiaRevisao, lerParaRevisao, MOTIVO_REVISAO, nomeCriterio, type EscolhaRevisao } from './revisao.js';
 
 /** O que um item é: proposta nova do brainstorm, ou revisão de uma ideia do ranking (com o critério atacado). */
 export type TipoItem = { tipo: 'nova' | 'revisao'; ideiaId: number | null; foco: { chave: string; nome: string } | null };
@@ -78,6 +78,8 @@ export function criarFila(dep: {
   agora?: () => Date;
   /** Ranking do acervo (src/ranking/ranking.ts): item ok que mudou o acervo pede um novo. Sem ele, não pede. */
   ranking?: { pedir(origem: 'fila'): Promise<unknown> };
+  /** Só para os testes: troca a revisão escolhida (recebe a escolha padrão), dentro da trava da criação. */
+  escolhaRevisao?: (padrao: EscolhaRevisao | null) => Promise<EscolhaRevisao | null>;
 }) {
   const { sql, cliente, executor, modelos } = dep;
   const agora = dep.agora ?? (() => new Date());
@@ -96,7 +98,10 @@ export function criarFila(dep: {
         (SELECT count(*)::int FROM rodada WHERE estado IN ${sql(EM_ANDAMENTO)}) rodadas,
         (SELECT max(iniciada_em) FROM fila_analise) ultima,
         (SELECT coalesce(sum(custo_usd), 0) FROM fila_analise
-          WHERE iniciada_em IS NOT NULL AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${diaSaoPaulo(agora())}::date) gasto`;
+          WHERE iniciada_em IS NOT NULL AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date = ${diaSaoPaulo(agora())}::date)
+        -- Os rankings que a fila pediu hoje também saem do teto dela (os da rodada e os do dono, não).
+        + (SELECT coalesce(sum(custo_usd), 0) FROM ranking
+          WHERE origem = 'fila' AND (criado_em AT TIME ZONE 'America/Sao_Paulo')::date = ${diaSaoPaulo(agora())}::date) gasto`;
     const gastoHoje = Number(l.gasto);
     const proxima = l.ultima ? new Date(new Date(l.ultima).getTime() + aj.intervaloMin * 60_000) : null;
     const motivos: (string | null)[] = [
@@ -273,7 +278,8 @@ export function criarFila(dep: {
     const conclusao = veredito ?? SEM_SINTESE;
     const notaMedia = veredito ? sintese!.media : null;
     const custoTotal = await custoAte(item, gasto);
-    const motivoEvento = `Revisão de "${foco.nome}" (média ${formatarMedia(media)} no ranking): ${conclusao}`.slice(0, 600);
+    // Sem a nota do ranking: o ranking seguinte lê este evento e se ancoraria nela. A média fica só no assunto da sala.
+    const motivoEvento = `Revisão de "${foco.nome}": ${conclusao}`.slice(0, 600);
     // O evento e o "ok" do item valem juntos.
     const registrou = await sql.begin(async (tx) => {
       const [i] = await tx`SELECT estado FROM ideia WHERE id = ${ideia.id} FOR UPDATE`;
@@ -300,18 +306,21 @@ export function criarFila(dep: {
    * Com a fila vazia: cria a próxima revisão, se houver. Devolve null para seguir à reivindicação, ou o motivo de não
    * haver revisão. Numa transação com trava: a segunda instância espera e já acha o item da primeira.
    */
-  async function criarRevisao(): Promise<string | null> {
+  async function criarRevisao(tetoUsdDia: number): Promise<string | null> {
     return sql.begin(async (tx) => {
       await tx`SELECT pg_advisory_xact_lock(${TRAVA_REVISAO})`;
       const [o] = await tx`SELECT count(*)::int n FROM fila_analise WHERE estado IN ('aguardando', 'analisando')`;
       if (o.n > 0) return null;
+      const barrada = await barreiraRevisao(tx as unknown as Sql, agora(), tetoUsdDia);
+      if (barrada) return barrada;
       const r = await lerParaRevisao(tx as unknown as Sql, agora());
-      if (!r.escolha) return r.motivo;
-      const [ideia] = await tx`SELECT titulo, descricao FROM ideia WHERE id = ${r.escolha.ideiaId}`;
+      const escolha = dep.escolhaRevisao ? await dep.escolhaRevisao(r.escolha) : r.escolha;
+      if (!escolha) return r.motivo ?? MOTIVO_REVISAO.revistas;
+      const [ideia] = await tx`SELECT titulo, descricao FROM ideia WHERE id = ${escolha.ideiaId}`;
       if (!ideia) return null;
       await tx`
         INSERT INTO fila_analise (tipo, ideia_id, foco, rodada_id, chave, titulo, descricao, criada_em)
-        VALUES ('revisao', ${r.escolha.ideiaId}, ${r.escolha.foco}, NULL, ${`r${r.escolha.ideiaId}-${r.escolha.foco}-${diaSaoPaulo(agora())}`},
+        VALUES ('revisao', ${escolha.ideiaId}, ${escolha.foco}, NULL, ${`r${escolha.ideiaId}-${escolha.foco}-${diaSaoPaulo(agora())}`},
                 ${ideia.titulo}, ${ideia.descricao}, ${agora()})
         ON CONFLICT DO NOTHING`;
       return null;
@@ -405,7 +414,7 @@ export function criarFila(dep: {
       const motivo = motivos.find((m) => m != null);
       // "Fila vazia" é o último motivo: se é ele, todo o resto (teto, intervalo, rodada, preço) já passou.
       if (motivo === MOTIVO.vazia && aj.reverRanking) {
-        const semRevisao = await criarRevisao();
+        const semRevisao = await criarRevisao(aj.tetoUsdDia);
         if (semRevisao) return semRevisao;
       } else if (motivo) return motivo;
       // Reivindica numa instrução só: o mais antigo aguardando vira analisando (proposta nova antes de revisão).
@@ -447,7 +456,9 @@ export function criarFila(dep: {
       const [desligada, , rodada, , teto, ...resto] = motivos;
       let motivoParada = (atual ? desligada : [desligada, rodada, teto, ...resto].find((m) => m != null)) ?? null;
       // Fila vazia com a revisão ligada: não é parada se há revisão para o próximo tick; senão, diz por que não há.
-      if (motivoParada === MOTIVO.vazia && aj.reverRanking) motivoParada = (await lerParaRevisao(sql, agora())).motivo;
+      if (motivoParada === MOTIVO.vazia && aj.reverRanking) {
+        motivoParada = (await barreiraRevisao(sql, agora(), aj.tetoUsdDia)) ?? (await lerParaRevisao(sql, agora())).motivo;
+      }
       const [{ total }] = await sql`SELECT count(*)::int total FROM fila_analise WHERE estado = 'aguardando'`;
       // Na ordem em que serão reivindicados: proposta nova antes de revisão.
       const espera = await sql`SELECT id, titulo, tipo, ideia_id, foco FROM fila_analise WHERE estado = 'aguardando' ORDER BY (tipo = 'revisao'), id LIMIT 10`;

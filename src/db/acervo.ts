@@ -15,10 +15,12 @@ export async function ideiasAbertas(sql: Sql, limite = 20): Promise<IdeiaAberta[
     WHERE estado <> 'morta' ORDER BY forca DESC, atualizada_em DESC, id DESC LIMIT ${limite}`;
   if (!ideias.length) return [];
   const ids = ideias.map((i) => i.id);
+  // Janela por autor: até 3 do curador, 3 do dono e só a revisão mais recente da fila. Assim as revisões diárias
+  // não empurram para fora o resultado de teste do dono, a evidência que mais vale.
   const eventos = await sql`
     SELECT ideia_id, tipo, motivo, autor, criada_em FROM (
-      SELECT *, row_number() OVER (PARTITION BY ideia_id ORDER BY id DESC) n FROM ideia_evento WHERE ideia_id IN ${sql(ids)}
-    ) e WHERE n <= 3 ORDER BY id`;
+      SELECT *, row_number() OVER (PARTITION BY ideia_id, autor ORDER BY id DESC) n FROM ideia_evento WHERE ideia_id IN ${sql(ids)}
+    ) e WHERE n <= CASE autor WHEN 'fila' THEN 1 ELSE 3 END ORDER BY id`;
   return ideias.map((i) => ({
     id: Number(i.id), titulo: i.titulo, descricao: i.descricao, teste: i.teste, estado: i.estado, forca: i.forca,
     eventos: eventos.filter((e) => e.ideia_id === i.id).map((e) => ({ tipo: e.tipo, motivo: e.motivo, autor: e.autor, criadaEm: e.criada_em })),

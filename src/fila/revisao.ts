@@ -56,16 +56,41 @@ export async function lerParaRevisao(sql: Sql, agora: Date) {
   return { ranking: r, escolha, motivo: escolha ? null : motivoSemRevisao(ranking, agora) };
 }
 
-/** Eventos do histórico que entram na sala da revisão (os mais recentes). */
-const MAX_EVENTOS_REVISAO = 10;
+/** Parte do teto do dia que as revisões podem usar: o resto fica para as propostas novas da rodada. */
+export const FRACAO_TETO_REVISAO = 0.5;
+/** Sem a rodada de hoje terminada, as revisões esperam até esta hora de São Paulo (dia em que a rodada não vem). */
+export const HORA_SEM_RODADA = '03:00';
 
-/** A ideia como o `descreverAcervo` espera, com os eventos mais recentes; null se foi apagada. */
+/**
+ * O que impede CRIAR revisão agora, além das regras gerais da fila (que valem antes): a rodada de hoje ainda não
+ * terminou (e não passou das 03:00 de São Paulo), ou as revisões de hoje já gastaram a parte delas do teto.
+ * Dia e hora de São Paulo calculados no banco.
+ */
+export async function barreiraRevisao(sql: Sql, agora: Date, tetoUsdDia: number): Promise<string | null> {
+  const [l] = await sql`
+    WITH sp AS (SELECT ${agora}::timestamptz AT TIME ZONE 'America/Sao_Paulo' t)
+    SELECT
+      EXISTS (SELECT 1 FROM rodada, sp WHERE dia = sp.t::date AND estado IN ('pronta', 'vazia', 'falhou')) rodada_feita,
+      (SELECT sp.t::time >= ${HORA_SEM_RODADA}::time FROM sp) depois_da_hora,
+      (SELECT coalesce(sum(custo_usd), 0) FROM fila_analise, sp
+        WHERE tipo = 'revisao' AND iniciada_em IS NOT NULL AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date = sp.t::date) gasto`;
+  if (!l.rodada_feita && !l.depois_da_hora) return MOTIVO_REVISAO.rodada;
+  if (Number(l.gasto) >= tetoUsdDia * FRACAO_TETO_REVISAO) return MOTIVO_REVISAO.reserva;
+  return null;
+}
+
+/** Eventos do histórico que entram na sala da revisão, por autor (os mais recentes de cada um). */
+const EVENTOS_REVISAO = { curador: 5, dono: 5, fila: 2 } as const;
+
+/** A ideia como o `descreverAcervo` espera, com os eventos mais recentes de cada autor; null se foi apagada. */
 export async function lerIdeiaRevisao(sql: Sql, id: number): Promise<IdeiaAberta | null> {
   const [i] = await sql`SELECT id, titulo, descricao, teste, estado, forca FROM ideia WHERE id = ${id}`;
   if (!i) return null;
   const eventos = await sql`
     SELECT tipo, motivo, autor, criada_em FROM (
-      SELECT * FROM ideia_evento WHERE ideia_id = ${id} ORDER BY id DESC LIMIT ${MAX_EVENTOS_REVISAO}) e ORDER BY id`;
+      SELECT *, row_number() OVER (PARTITION BY autor ORDER BY id DESC) n FROM ideia_evento WHERE ideia_id = ${id}) e
+    WHERE n <= CASE autor WHEN 'fila' THEN ${EVENTOS_REVISAO.fila}::int WHEN 'dono' THEN ${EVENTOS_REVISAO.dono}::int ELSE ${EVENTOS_REVISAO.curador}::int END
+    ORDER BY id`;
   return {
     id: Number(i.id), titulo: i.titulo, descricao: i.descricao, teste: i.teste, estado: i.estado, forca: i.forca,
     eventos: eventos.map((e) => ({ tipo: e.tipo, motivo: e.motivo, autor: e.autor, criadaEm: e.criada_em })),
@@ -75,6 +100,8 @@ export async function lerIdeiaRevisao(sql: Sql, id: number): Promise<IdeiaAberta
 export const MOTIVO_REVISAO = {
   semRanking: 'fila vazia: sem ranking recente para rever',
   revistas: 'fila vazia: todas as ideias do ranking já foram revistas hoje',
+  reserva: 'fila vazia: as revisões de hoje já usaram a parte delas do teto',
+  rodada: 'fila vazia: as revisões esperam a rodada de hoje',
 } as const;
 
 /** Por que não há revisão: sem ranking pronto recente, ou nada mais a rever no que existe. */
