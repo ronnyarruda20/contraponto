@@ -448,7 +448,7 @@ Sem arquivo novo no repo. Tudo que for da instância real (servidor, domínio, p
 O workflow vive no sistema de fora do dono, não neste repo. Ele segue `docs/agendamento.md`. Os detalhes do coletor (de onde vêm os itens, nomes dos campos, onde o relatório é entregue) ficam em `docs/00-estado.md`.
 
 - [ ] **Step 1: Credencial.** No sistema de fora, guardar o `ENTRADA_TOKEN` como credencial (no n8n: *Header Auth*, nome `Authorization`, valor `Bearer <token>`). ⛔ O token não fica escrito em nó, expressão nem export do workflow.
-- [ ] **Step 2: Gatilho.** Agendamento diário às **06:00**, fuso `America/Sao_Paulo` (no n8n: *Schedule Trigger* com o fuso definido nas configurações do workflow).
+- [ ] **Step 2: Gatilho.** Agendamento diário às **01:30**, fuso `America/Sao_Paulo` (fora do pico de preço da DeepSeek) (no n8n: *Schedule Trigger* com o fuso definido nas configurações do workflow).
 - [ ] **Step 3: Itens.** Ler os itens do coletor das últimas 24 h e mapear cada um para o formato de `docs/agendamento.md` §1, olhando um item real do coletor para os nomes dos campos. `id_origem` tem que ser estável (o id do coletor, nunca um número sequencial do lote). Dividir em lotes de até 2.000 (no n8n: nó *Code*, `for (let i = 0; i < itens.length; i += 2000) lotes.push({ json: { origem: 'coletor', itens: itens.slice(i, i + 2000) } })`).
 - [ ] **Step 4: Envio.** Um `POST /api/entrada/itens` por lote. Resposta diferente de `200` → parar e avisar o dono (passo 7).
 - [ ] **Step 5: Disparo e espera.** `POST /api/rodadas/diaria`; depois laço de *espera 60 s* + `GET /api/rodadas/ultima` até `estado` ∈ {`pronta`, `vazia`, `falhou`}, no máximo 45 voltas (ou o tempo medido na primeira rodada real, com folga).
@@ -457,7 +457,7 @@ O workflow vive no sistema de fora do dono, não neste repo. Ele segue `docs/age
 - [ ] **Step 8: Prova.**
   - Rodar o workflow à mão uma vez: itens chegam (`novos` > 0), rodada `pronta`, mensagem chega ao dono.
   - Rodar à mão de novo no mesmo dia: `novos` = 0, `nova: false`, **nenhum** custo novo no painel da DeepSeek.
-  - Deixar rodar sozinho no dia seguinte às 06:00 e conferir a mensagem antes das 07:00.
+  - Deixar rodar sozinho no dia seguinte à 01:30 e conferir a mensagem de manhã.
   - Anotar no `docs/00-estado.md`: id do workflow, horário, canal de entrega e o custo do primeiro dia automático.
 
 ---

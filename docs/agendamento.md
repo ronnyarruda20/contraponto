@@ -96,7 +96,7 @@ como texto puro, nunca como HTML ou comando.
 
 ## Horário sugerido
 
-Mandar os itens e disparar às **06:00** de São Paulo; com a espera de até 45 min, o relatório chega antes das 07:00.
+Mandar os itens e disparar à **01:30** de São Paulo (04:30 UTC). O preço da DeepSeek dobra no pico, que nos dias úteis vai de 01:00 a 04:00 e de 06:00 a 10:00 UTC (22:00 a 01:00 e 03:00 a 07:00 em São Paulo); 01:30 fica fora dele com folga para a espera de até 45 min, e o relatório está pronto bem antes da manhã. Não agendar entre 03:00 e 07:00 de São Paulo.
 Rodar a mais no mesmo dia é seguro: a rodada é única por dia.
 
 ## Exemplo com curl

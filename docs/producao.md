@@ -28,9 +28,9 @@ ao servidor e autorizar naquela conversa. ⛔ Segredo nenhum passa pelo chat: o 
 | 10 | Dono | **Ajustes**: colar o contexto do dono. |
 | 11 | Dono ou Claude | Backup diário no `crontab` e um teste de restauração (seção "Backup"). |
 | 12 | Dono | No sistema de fora, guardar o `ENTRADA_TOKEN` como credencial (no n8n: *Header Auth*, `Authorization: Bearer <token>`). |
-| 13 | Dono ou Claude | Montar o workflow diário seguindo [agendamento.md](agendamento.md): 06:00 de São Paulo, itens em lotes de até 2.000, disparo, espera de 60 s até o fim (até 45 min), relatório entregue ao dono como texto puro, aviso em caso de erro. **Com o gatilho agendado desligado** até o passo 14 passar. |
+| 13 | Dono ou Claude | Montar o workflow diário seguindo [agendamento.md](agendamento.md): 01:30 de São Paulo (fora do pico de preço da DeepSeek; ver agendamento.md), itens em lotes de até 2.000, disparo, espera de 60 s até o fim (até 45 min), relatório entregue ao dono como texto puro, aviso em caso de erro. **Com o gatilho agendado desligado** até o passo 14 passar. |
 | 14 | Dono | **Primeira rodada disparada à mão e acompanhada** (`curl` de [agendamento.md](agendamento.md) ou execução manual do workflow), olhando `/api/rodadas/ultima` a cada etapa. ⚠️ Ponto a confirmar na prática: o curador chama o modelo forte com raciocínio **e** modo JSON ao mesmo tempo. A documentação da DeepSeek lista JSON Output nos dois modelos, com e sem raciocínio, mas avisa que saída não reconhecida como JSON volta em branco (o cliente tenta de novo, e o `chamarJSON` tenta duas vezes). Se mesmo assim não funcionar, a rodada falha no último passo depois de pagar triagem, brainstorm e debates; o ideal é já ter visto isso na prova real local do Plano 2 (Task 10). Se falhar no `convergindo`, parar aqui e corrigir antes de gastar de novo (o dia aceita só 3 tentativas). Passou: rodada `pronta`, relatório na página inicial, custo total (página inicial, que soma as falas dos fios) conferido contra a queda do saldo na DeepSeek. Rodar de novo no mesmo dia: `nova: false` e nenhum custo novo. Só então ligar o gatilho agendado. |
-| 15 | Dono | Deixar rodar sozinho no dia seguinte e conferir a mensagem antes das 07:00. Anotar servidor, domínio, porta, horário e custos em `docs/00-estado.md` (fora do git). |
+| 15 | Dono | Deixar rodar sozinho no dia seguinte e conferir a mensagem de manhã. Anotar servidor, domínio, porta, horário e custos em `docs/00-estado.md` (fora do git). |
 
 ## Subir
 
@@ -95,3 +95,19 @@ docker compose -p contraponto-prova up -d --build
 # ... conferir ...
 docker compose -p contraponto-prova down -v
 ```
+
+## Proxy em contêiner, sem build no servidor
+
+Quando o proxy reverso roda em outro projeto Docker do mesmo servidor, use a variante
+`docker-compose.proxy.yml`: ela tira a porta publicada e liga o app à rede do proxy, que chega nele por
+`contraponto-app:3000`.
+
+1. Descobrir a rede do proxy: `docker inspect <contêiner do proxy> --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}} {{end}}'`
+   e pôr no `.env`: `REDE_PROXY=<nome>`.
+2. Em servidor com pouca folga de CPU, **não construir a imagem lá**. Construir no computador e enviar:
+   `docker build -t contraponto:local . && docker save contraponto:local | gzip | ssh <servidor> 'gunzip | docker load'`.
+3. Subir sem build: `docker compose -f docker-compose.yml -f docker-compose.proxy.yml up -d --no-build`.
+4. No proxy, o destino é `contraponto-app:3000` (por exemplo, `reverse_proxy contraponto-app:3000` no Caddy).
+   Validar a configuração do proxy antes de recarregar: uma config inválida derruba tudo o que ele serve.
+5. Preços: o script recebe o preço de **pico** (tabela cheia); fora do pico o app cobra metade.
+   No contêiner: `docker exec contraponto-app node dist/scripts/preco.js <modelo> <entrada> <cache> <saida>`.
