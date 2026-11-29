@@ -322,6 +322,45 @@ describe('rodada diária', () => {
     }
   });
 
+  // Os dois testes abaixo leem a rodada pelo id (não por `ultima()`): dias sem colisão e anteriores ao do teste do pico.
+  const espera = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+  const lerRodada = async (id: number) => (await sql`SELECT estado FROM rodada WHERE id = ${id}`)[0].estado;
+
+  it('com análise da fila em andamento, a rodada só lê o acervo depois de ela terminar', async () => {
+    await chegam('w1', 'w2');
+    const [{ id: itemId }] = await sql`INSERT INTO fila_analise (chave, titulo, descricao, estado, iniciada_em) VALUES ('w', 'Em análise', 'd', 'analisando', now()) RETURNING id`;
+    const cli = clienteRodada();
+    const executor = criarExecutor({ sql, cliente: cli });
+    const r = criarRodadas({ sql, cliente: cli, executor, modelos, agora: () => new Date('2026-12-20T12:00:00Z'), esperaFila: { intervaloMs: 20, tetoMs: 60_000 } });
+    const { rodada } = await r.diaria();
+    for (let i = 0; i < 100 && cli.chamadas.triagem === 0; i++) await espera(10);
+    await espera(150);
+    // Triou, mas ainda não leu o acervo nem propôs nada: está esperando a análise.
+    expect(cli.chamadas.triagem).toBe(1);
+    expect(cli.chamadas.divergir).toBe(0);
+    await sql`UPDATE fila_analise SET estado = 'ok', concluida_em = now() WHERE id = ${itemId}`;
+    await r.aguardar(rodada.id);
+    expect(await lerRodada(rodada.id)).toBe('pronta');
+    expect(cli.chamadas.divergir).toBe(3);
+  });
+
+  it('item preso em analisando: a rodada segue depois do teto da espera', async () => {
+    await chegam('w3', 'w4');
+    await sql`INSERT INTO fila_analise (chave, titulo, descricao, estado, iniciada_em) VALUES ('w-preso', 'Preso', 'd', 'analisando', now())`;
+    try {
+      const cli = clienteRodada();
+      const executor = criarExecutor({ sql, cliente: cli });
+      const r = criarRodadas({ sql, cliente: cli, executor, modelos, agora: () => new Date('2026-11-20T12:00:00Z'), esperaFila: { intervaloMs: 20, tetoMs: 200 } });
+      const inicio = Date.now();
+      const { rodada } = await r.diaria();
+      await r.aguardar(rodada.id);
+      expect(Date.now() - inicio).toBeGreaterThanOrEqual(200);
+      expect(await lerRodada(rodada.id)).toBe('pronta');
+    } finally {
+      await sql`DELETE FROM fila_analise WHERE chave = 'w-preso'`;
+    }
+  });
+
   // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.
   it('custo da triagem usa o fator do horário: metade fora do pico, cheio no pico', async () => {
     await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;

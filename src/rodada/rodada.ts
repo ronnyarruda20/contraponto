@@ -59,9 +59,12 @@ export function criarRodadas(dep: {
   executor: Executor;
   modelos: { rapido: string; forte: string };
   agora?: () => Date;
+  /** Espera por análise da fila em andamento antes de ler o acervo (padrão: consulta a cada 5 s, por até 10 min). */
+  esperaFila?: { intervaloMs: number; tetoMs: number };
 }) {
   const { sql, cliente, executor, modelos } = dep;
   const agora = dep.agora ?? (() => new Date());
+  const esperaFila = dep.esperaFila ?? { intervaloMs: 5_000, tetoMs: 10 * 60_000 };
   const trabalhos = new Map<number, Promise<void>>();
 
   const fiosDe = async (id: number): Promise<FioRodada[]> =>
@@ -72,6 +75,24 @@ export function criarRodadas(dep: {
   const marcar = (id: number, campos: Record<string, unknown>) => sql`UPDATE rodada SET ${sql(campos)} WHERE id = ${id}`;
   const encerrarVazia = (id: number, texto: string) =>
     marcar(id, { estado: 'vazia', concluida_em: new Date(), relatorio: sql.json({ texto, contagens: ZERO, destaques: [], notas: [], descartes: [] }) });
+
+  /**
+   * A fila não começa análise com rodada em andamento, mas a rodada pode começar no meio de uma. Esperar a análise
+   * terminar antes de ler o acervo evita que os dois curadores trabalhem sobre acervo desatualizado. Passado o teto,
+   * segue mesmo assim (item preso não pode segurar a rodada do dia).
+   */
+  async function esperarFila() {
+    const fim = Date.now() + esperaFila.tetoMs;
+    for (;;) {
+      const [l] = await sql`SELECT EXISTS (SELECT 1 FROM fila_analise WHERE estado = 'analisando') ocupada`;
+      if (!l.ocupada) return;
+      if (Date.now() >= fim) {
+        console.warn('Rodada: a análise da fila não terminou no tempo de espera; seguindo mesmo assim');
+        return;
+      }
+      await new Promise((ok) => setTimeout(ok, esperaFila.intervaloMs));
+    }
+  }
 
   async function custo(uso: Uso, modelo: string) {
     return custoUsd(uso, await repo.precoVigente(sql, modelo), fatorHorario(agora()));
@@ -104,6 +125,7 @@ export function criarRodadas(dep: {
       return { id: itemId, fonte: i.fonte, titulo: i.titulo, resumo: i.resumo, link: i.link, motivo };
     });
     const itemDoDia = new Map(doDia.map((i) => [i.id, i]));
+    await esperarFila();
     const acervo = await ideiasAbertas(sql, 20);
     // O acervo dos prompts traz só 20 ideias; a conferência de título repetido olha todas as abertas.
     const titulosAbertos = (await sql`SELECT titulo FROM ideia WHERE estado <> 'morta'`).map((l) => l.titulo as string);
