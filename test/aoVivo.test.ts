@@ -3,7 +3,7 @@ import type { Sql } from '../src/db/conexao.js';
 import { appDeTeste } from './ajuda/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
 // @ts-expect-error módulo de navegador, sem tipos
-import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, filaTemConteudo, falasDeReprise, filaDeReprise, frases, MAX_TELAS, notaCurta, ordenarVozes, salasAoVivo, tempoDeLeitura, vozDoMembro } from '../public/palco/roteiro.js';
+import { colunas, contagem, dataCurta, dinheiroCurto, ehRevisao, esperaDaFila, estadoDaFila, rotuloDoItem, filaTemConteudo, falasDeReprise, filaDeReprise, frases, MAX_TELAS, notaCurta, ordenarVozes, salasAoVivo, tempoDeLeitura, vozDoMembro } from '../public/palco/roteiro.js';
 
 const sala = (id: number, estado: string, falas: number, criadaEm: string) => ({ id, estado, falas, criadaEm });
 
@@ -79,6 +79,32 @@ describe('fila de análise na tela', () => {
     expect(filaTemConteudo({ ...base, atual: { id: 1, titulo: 't', salaId: 4 } })).toBe(true);
     expect(filaTemConteudo({ ...base, motivoParada: 'desligada', aguardando: { total: 3, itens: [] } })).toBe(true);
     expect(filaTemConteudo({ ...base, motivoParada: 'fila vazia', recentes: [{ id: 1 }] })).toBe(true);
+  });
+
+  it('revisão: item com tipo "revisao" leva o rótulo do ponto fraco; sem o campo, é ideia nova', () => {
+    const foco = { chave: 'pagador', nome: 'Quem paga' };
+    expect(ehRevisao({ tipo: 'revisao' })).toBe(true);
+    expect(ehRevisao({ tipo: 'nova' })).toBe(false);
+    expect(ehRevisao({ titulo: 'servidor antigo, sem o campo' })).toBe(false);
+    expect(ehRevisao(null)).toBe(false);
+    expect(rotuloDoItem({ tipo: 'revisao', foco })).toBe('revisão · Quem paga');
+    expect(rotuloDoItem({ tipo: 'revisao', foco: null })).toBe('revisão');
+    expect(rotuloDoItem({ tipo: 'nova', foco })).toBeNull();
+    expect(rotuloDoItem({})).toBeNull();
+  });
+
+  it('espera da fila: diz se a próxima é análise de ideia nova ou revisão, e de quê', () => {
+    expect(esperaDaFila({ titulo: 'Painel de comissão' })).toEqual({ chamada: 'próxima análise em', titulo: 'Painel de comissão', detalhe: '' });
+    expect(esperaDaFila({ titulo: 'Painel de comissão', tipo: 'revisao', foco: { chave: 'tamanho', nome: 'Tamanho' } }))
+      .toEqual({ chamada: 'próxima revisão em', titulo: 'Painel de comissão', detalhe: 'ponto fraco: Tamanho' });
+    expect(esperaDaFila({ titulo: 'x', tipo: 'revisao', foco: null })).toEqual({ chamada: 'próxima revisão em', titulo: 'x', detalhe: '' });
+    expect(esperaDaFila(undefined)).toEqual({ chamada: 'próxima análise em', titulo: '', detalhe: '' });
+  });
+
+  it('fila vazia com explicação continua sendo fila vazia, sem alerta', () => {
+    for (const motivo of ['fila vazia: todas as ideias do ranking já foram revistas hoje', 'fila vazia: sem ranking recente para rever']) {
+      expect(estadoDaFila({ ...base, motivoParada: motivo }, agora)).toEqual({ texto: motivo, alerta: false });
+    }
   });
 
   it('dinheiro com três casas e nota com vírgula', () => {
