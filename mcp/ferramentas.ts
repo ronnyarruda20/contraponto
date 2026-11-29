@@ -164,7 +164,7 @@ export function criarServidorMcp(api: Api, relogio: Relogio = RELOGIO_REAL): Mcp
       }));
   acao('iniciar_sala', 'iniciar', `${GASTA}Começa ou retoma a sala (cada fala é uma chamada paga). Acompanhe com esperar_sala.`);
   acao('pausar_sala', 'pausar', 'Pausa a sala; a fala que estiver no ar ainda chega e fica registrada.');
-  acao('encerrar_sala', 'encerrar', 'Encerra a sala de vez (encerrada não volta a rodar).');
+  acao('encerrar_sala', 'encerrar', 'Encerra a sala de vez (encerrada não volta a rodar). Se a sala ainda não tem síntese, ou se ela está desatualizada, encerrar gera uma (gasta um pouco de crédito da DeepSeek).');
   acao('mais_uma_rodada', 'mais-rodada', `${GASTA}Soma uma rodada à sala (máximo 50). Rodando, a rodada extra também é falada.`);
 
   s.registerTool('mandar_mensagem', {
