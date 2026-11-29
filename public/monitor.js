@@ -143,31 +143,53 @@ function desenharFontes(m, agora) {
 let ultimoContato = null; // a última resposta boa continua desenhada se a próxima consulta falhar
 let timer = null;
 let emVoo = false;
+let saindo = false; // 401: o navegador está indo para o login, nada de nova consulta
 
 function avisar(texto) {
   $('#monitor-aviso').textContent = texto;
+  $('#monitor-sem-contato').textContent = '';
+}
+
+function avisarFalha() {
+  $('#monitor-sem-contato').textContent = ultimoContato ? 'sem contato com o servidor desde ' + hhmm(ultimoContato) : 'sem contato com o servidor';
+}
+
+/** Devolve o retrato, ou null quando a sessão expirou. Lança em falha de rede, de tempo ou de formato. */
+async function buscar() {
+  const r = await fetch('/api/monitor', { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(10_000) });
+  if (r.status === 401) {
+    saindo = true;
+    location.href = '/entrar';
+    return null;
+  }
+  if (!r.ok) throw new Error('status ' + r.status);
+  return r.json();
 }
 
 async function atualizar() {
-  if (emVoo) return;
+  if (emVoo || saindo) return;
   emVoo = true;
   clearTimeout(timer);
   try {
-    const r = await fetch('/api/monitor', { headers: { accept: 'application/json' } });
-    if (r.status === 401) {
-      location.href = '/entrar';
+    let m;
+    try {
+      m = await buscar();
+    } catch {
+      avisarFalha();
       return;
     }
-    if (!r.ok) throw new Error('status ' + r.status);
-    const m = await r.json();
+    if (!m) return;
     ultimoContato = new Date();
-    const agora = Date.parse(m.agora);
-    desenharResumo(m, agora);
-    desenharRodada(m);
-    desenharFontes(m, agora);
-    avisar('atualizado às ' + hhmm(ultimoContato) + ' · a tela se atualiza sozinha a cada 15 s');
-  } catch {
-    avisar(ultimoContato ? 'sem contato com o servidor desde ' + hhmm(ultimoContato) : 'sem contato com o servidor');
+    try {
+      const agora = Date.parse(m.agora);
+      desenharResumo(m, agora);
+      desenharRodada(m);
+      desenharFontes(m, agora);
+      avisar('atualizado às ' + hhmm(ultimoContato) + ' · a tela se atualiza sozinha a cada 15 s');
+    } catch (e) {
+      // Erro de desenho não é falha de rede: fica a última tela e o erro no console.
+      console.error('monitor: erro ao desenhar', e);
+    }
   } finally {
     emVoo = false;
     agendar();
@@ -176,7 +198,7 @@ async function atualizar() {
 
 function agendar() {
   clearTimeout(timer);
-  if (!document.hidden) timer = setTimeout(atualizar, INTERVALO_MS);
+  if (!document.hidden && !saindo) timer = setTimeout(atualizar, INTERVALO_MS);
 }
 
 document.addEventListener('visibilitychange', () => {

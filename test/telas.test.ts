@@ -138,6 +138,9 @@ describe('tela do monitor', () => {
     expect(p).toContain('href="/monitor"');
     expect(p).toContain('<script type="module" src="/monitor.js"></script>');
     expect(p).toContain('id="monitor-resumo"');
+    // A região viva é só a do aviso de falha; o "atualizado às" de cada 15 s não é anunciado.
+    expect(p).toMatch(/<p id="monitor-sem-contato"[^>]*aria-live="polite"/);
+    expect(p).not.toMatch(/<p id="monitor-aviso"[^>]*aria-live/);
     expect(p).not.toContain('<script>alert(1)');
     expect(p).not.toContain('feed&lt;script');
   });
@@ -151,6 +154,8 @@ describe('tela do monitor', () => {
     const js = await t.app.request('/monitor.js');
     expect(js.status).toBe(200);
     expect(js.headers.get('content-type')).toMatch(/javascript/);
-    expect(await js.text()).not.toContain('innerHTML');
+    const texto = await js.text();
+    expect(texto).not.toContain('innerHTML');
+    expect(texto).toContain('AbortSignal.timeout(10_000)');
   });
 });

@@ -6,7 +6,8 @@ export function paginaMonitor(): string {
   return layout('Monitor', html`
 ${topo('monitor')}
 <main class="monitor">
-  <p id="monitor-aviso" class="mono mudo" role="status" aria-live="polite">carregando…</p>
+  <p id="monitor-aviso" class="mono mudo">carregando…</p>
+  <p id="monitor-sem-contato" class="mono erro" role="status" aria-live="polite"></p>
   <section id="monitor-resumo" class="monitor-resumo" aria-label="Resumo do coletor"></section>
   <section id="monitor-rodada" class="vidro monitor-bloco" aria-label="Rodada de hoje" hidden></section>
   <section id="monitor-fontes" class="monitor-fontes" aria-label="Fontes do coletor"></section>

@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Sql } from '../src/db/conexao.js';
 import { lerMonitor } from '../src/db/monitor.js';
 import { gravarEstado, validarEstado } from '../src/externo/estado.js';
+import * as repo from '../src/db/repositorio.js';
+import { membrosRodada } from '../src/rodada/rodada.js';
 import { bancoDeTeste } from './ajuda/banco.js';
 
 let sql: Sql;
@@ -71,5 +73,17 @@ describe('lerMonitor', () => {
       dia: '2026-11-28', estado: 'falhou', motivo: 'curador falhou', tentativas: 2,
       fios: [{ titulo: 'Fio B', estado: 'falhou', salaId: null }, { titulo: 'Fio A', estado: 'ok', salaId: null }],
     });
+  });
+
+  it('fio com sala traz o salaId, para o link da tela', async () => {
+    const salaId = await repo.criarSala(sql, { titulo: 'Fio', rodadas: 1, assuntos: [{ titulo: 'x', texto: 'y' }], membros: membrosRodada('deepseek-flash') });
+    const [{ id }] = await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-11-29', 'debatendo') RETURNING id`;
+    await sql`INSERT INTO rodada_fio (rodada_id, chave, titulo, votos, sala_id, estado) VALUES (${id}, 'c1', 'Com sala', 2, ${salaId}, 'debatendo'), (${id}, 'c2', 'Sem sala', 1, NULL, 'falhou')`;
+    const m = await lerMonitor(sql);
+    expect(m.rodada!.fios).toEqual([
+      { titulo: 'Com sala', estado: 'debatendo', salaId },
+      { titulo: 'Sem sala', estado: 'falhou', salaId: null },
+    ]);
+    expect(typeof salaId).toBe('number');
   });
 });

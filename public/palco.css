@@ -145,3 +145,5 @@ legend { font-weight: 500; margin-bottom: 6px; }
 .monitor-falha { background: #FF4D6D; box-shadow: 0 0 8px #FF4D6D; }
 .monitor-erro { color: #FF4D6D; }
 @media (max-width: 900px) { .monitor { padding: 0 16px 40px; } .monitor-valor { font-size: 22px; } }
+.monitor-bloco[hidden] { display: none; }
+#monitor-sem-contato:empty { display: none; }
