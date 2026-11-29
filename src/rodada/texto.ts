@@ -20,7 +20,7 @@ export function descreverAcervo(ideias: IdeiaAberta[]): string {
         `[ideia #${i.id} · ${i.estado} · força ${i.forca}] ${i.titulo}`,
         i.descricao,
         i.teste ? `Teste: ${i.teste}` : '',
-        ...i.eventos.map((e) => `- ${e.autor === 'dono' ? 'DONO' : 'curador'} · ${e.tipo}: ${e.motivo}`),
+        ...i.eventos.map((e) => `- ${e.autor === 'dono' ? 'DONO' : e.autor === 'fila' ? 'fila' : 'curador'} · ${e.tipo}: ${e.motivo}`),
       ]
         .filter(Boolean)
         .join('\n'),

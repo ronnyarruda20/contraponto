@@ -52,6 +52,8 @@ beforeEach(async () => {
   await sql`DELETE FROM rodada`;
   await gravarAjustesFila(sql, { ligada: false, intervaloMin: 15, tetoUsdDia: 1 });
   await repo.gravarTexto(sql, 'fila_motivo_parada', '');
+  // Os testes do Plano 8 tratam da fila sem a revisão do ranking (Plano 10, em filaRevisao.test.ts).
+  await repo.gravarTexto(sql, 'fila_rever_ranking', '0');
 });
 
 describe('tick: por que não começa', () => {
@@ -166,9 +168,10 @@ describe('análise', () => {
     expect(e.atual).toBeNull();
     expect(e.recentes[0]).toEqual({
       id, titulo: 'Revenda de kit escolar', estado: 'ok', salaId: Number(l.sala_id), notaMedia: 7, resumo: 'Nasceu Kit escolar por assinatura.', concluidaEm: new Date(l.concluida_em).toISOString(),
+      tipo: 'nova', ideiaId: null, foco: null,
     });
     expect(e.gastoHojeUsd).toBeCloseTo(Number(l.custo_usd), 12);
-    expect(e.aguardando).toEqual({ total: 1, itens: [{ id: id + 1, titulo: 'Depois' }] });
+    expect(e.aguardando).toEqual({ total: 1, itens: [{ id: id + 1, titulo: 'Depois', tipo: 'nova', ideiaId: null, foco: null }] });
     expect(e.proximaEm).toBe(min(15).toISOString());
   });
 
@@ -445,13 +448,13 @@ describe('recuperar', () => {
 });
 
 describe('ajustes da fila', () => {
-  const atual = { ligada: false, intervaloMin: 15, tetoUsdDia: 1, motivoParada: '' };
+  const atual = { ligada: false, intervaloMin: 15, tetoUsdDia: 1, motivoParada: '', reverRanking: true };
 
   it('prende intervalo (5 a 1440) e teto (0,01 a 20); vazio ou ilegível mantém; só "1" liga', () => {
-    expect(prenderFila({ fila_ligada: '1', fila_ligada_antes: '0', fila_intervalo_min: '3', fila_teto_usd_dia: '50' }, atual)).toEqual({ ligada: true, intervaloMin: 5, tetoUsdDia: 20 });
-    expect(prenderFila({ fila_intervalo_min: '2000', fila_teto_usd_dia: '0' }, atual)).toEqual({ ligada: false, intervaloMin: 1440, tetoUsdDia: 0.01 });
-    expect(prenderFila({ fila_ligada: 'on', fila_ligada_antes: '0', fila_intervalo_min: '', fila_teto_usd_dia: 'muito' }, atual)).toEqual({ ligada: false, intervaloMin: 15, tetoUsdDia: 1 });
-    expect(prenderFila({ fila_intervalo_min: '30.4', fila_teto_usd_dia: '0,5' }, atual)).toEqual({ ligada: false, intervaloMin: 30, tetoUsdDia: 0.5 });
+    expect(prenderFila({ fila_ligada: '1', fila_ligada_antes: '0', fila_intervalo_min: '3', fila_teto_usd_dia: '50' }, atual)).toEqual({ ligada: true, intervaloMin: 5, tetoUsdDia: 20, reverRanking: true });
+    expect(prenderFila({ fila_intervalo_min: '2000', fila_teto_usd_dia: '0' }, atual)).toEqual({ ligada: false, intervaloMin: 1440, tetoUsdDia: 0.01, reverRanking: true });
+    expect(prenderFila({ fila_ligada: 'on', fila_ligada_antes: '0', fila_intervalo_min: '', fila_teto_usd_dia: 'muito' }, atual)).toEqual({ ligada: false, intervaloMin: 15, tetoUsdDia: 1, reverRanking: true });
+    expect(prenderFila({ fila_intervalo_min: '30.4', fila_teto_usd_dia: '0,5' }, atual)).toEqual({ ligada: false, intervaloMin: 30, tetoUsdDia: 0.5, reverRanking: true });
   });
 
   it('a caixa só liga ou desliga quando mudou desde que a página foi montada', () => {
@@ -493,7 +496,7 @@ describe('ajustes da fila', () => {
     const f = new URLSearchParams({ contexto_dono: '', max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2', fila_form: '1', fila_ligada_antes: '0', fila_ligada: '1', fila_intervalo_min: '4', fila_teto_usd_dia: '2,5' });
     const r = await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: f }));
     expect(r.status).toBe(303);
-    expect(await lerAjustesFila(sql)).toEqual({ ligada: true, intervaloMin: 5, tetoUsdDia: 2.5, motivoParada: '' });
+    expect(await lerAjustesFila(sql)).toEqual({ ligada: true, intervaloMin: 5, tetoUsdDia: 2.5, motivoParada: '', reverRanking: false });
 
     const semSecao = new URLSearchParams({ contexto_dono: '', max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2' });
     await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: semSecao }));
@@ -538,18 +541,18 @@ describe('GET /api/fila', () => {
     const r = await t.app.request('/api/fila', t.comSessao());
     expect(r.status).toBe(200);
     const c = await r.json();
-    expect(Object.keys(c).sort()).toEqual(['aguardando', 'atual', 'gastoHojeUsd', 'intervaloMin', 'ligada', 'motivoParada', 'proximaEm', 'recentes', 'tetoUsdDia']);
+    expect(Object.keys(c).sort()).toEqual(['aguardando', 'atual', 'gastoHojeUsd', 'intervaloMin', 'ligada', 'motivoParada', 'proximaEm', 'recentes', 'reverRanking', 'tetoUsdDia']);
     expect(c).toMatchObject({ ligada: true, intervaloMin: 15, tetoUsdDia: 1, motivoParada: null });
     expect(c.gastoHojeUsd).toBeCloseTo(0.021);
     expect(c.proximaEm).toBe(new Date(agora.getTime() + 14 * 60_000).toISOString());
-    expect(c.atual).toEqual({ id: atual, titulo: 'Atual', salaId: null, iniciadaEm: antes(1).toISOString() });
+    expect(c.atual).toEqual({ id: atual, titulo: 'Atual', salaId: null, iniciadaEm: antes(1).toISOString(), tipo: 'nova', ideiaId: null, foco: null });
     expect(c.aguardando.total).toBe(12);
     expect(c.aguardando.itens).toHaveLength(10);
-    expect(c.aguardando.itens[0]).toEqual({ id: atual + 1, titulo: 'Espera 0' });
+    expect(c.aguardando.itens[0]).toEqual({ id: atual + 1, titulo: 'Espera 0', tipo: 'nova', ideiaId: null, foco: null });
     expect(c.recentes).toEqual([
-      { id: caiu, titulo: 'Caiu', estado: 'falhou', salaId: null, notaMedia: null, resumo: 'sem saldo na DeepSeek', concluidaEm: expect.any(String) },
-      { id: feito, titulo: 'Feita', estado: 'ok', salaId: null, notaMedia: 6.3, resumo: 'texto do curador', concluidaEm: expect.any(String) },
-      { id: ontem, titulo: 'Ontem', estado: 'ok', salaId: null, notaMedia: null, resumo: '', concluidaEm: expect.any(String) },
+      { id: caiu, titulo: 'Caiu', estado: 'falhou', salaId: null, notaMedia: null, resumo: 'sem saldo na DeepSeek', concluidaEm: expect.any(String), tipo: 'nova', ideiaId: null, foco: null },
+      { id: feito, titulo: 'Feita', estado: 'ok', salaId: null, notaMedia: 6.3, resumo: 'texto do curador', concluidaEm: expect.any(String), tipo: 'nova', ideiaId: null, foco: null },
+      { id: ontem, titulo: 'Ontem', estado: 'ok', salaId: null, notaMedia: null, resumo: '', concluidaEm: expect.any(String), tipo: 'nova', ideiaId: null, foco: null },
     ]);
     expect((await t.app.request('/api/fila', t.comOperador())).status).toBe(200);
   });

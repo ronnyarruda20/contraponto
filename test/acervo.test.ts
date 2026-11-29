@@ -54,4 +54,13 @@ describe('textos para prompt', () => {
     expect(t).toContain('[ideia #3 · em_teste · força 2] I');
     expect(t).toContain('- DONO · resultado_teste: 2 pagariam');
   });
+
+  it('descreve o evento de revisão com o autor "fila"', () => {
+    const t = descreverAcervo([{ id: 4, titulo: 'I', descricao: 'D', teste: '', estado: 'nova', forca: 0, eventos: [
+      { tipo: 'nasceu', motivo: 'veio do item 2', autor: 'curador', criadaEm: new Date() },
+      { tipo: 'revisao', motivo: 'Revisão de "Teste" (média 3 no ranking): dá para testar', autor: 'fila', criadaEm: new Date() },
+    ] }]);
+    expect(t).toContain('- curador · nasceu: veio do item 2');
+    expect(t).toContain('- fila · revisao: Revisão de "Teste" (média 3 no ranking): dá para testar');
+  });
 });

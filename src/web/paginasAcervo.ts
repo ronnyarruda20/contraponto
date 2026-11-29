@@ -39,7 +39,7 @@ ${topo('acervo')}
 
 export function paginaAjustes(
   a: { contextoDono: string; maxItensRodada: number; maxIdeiasDebate: number; rodadasDiaria: number }, salvo: boolean,
-  fila: AjustesFila = { ligada: false, intervaloMin: 15, tetoUsdDia: 1, motivoParada: '' },
+  fila: AjustesFila = { ligada: false, intervaloMin: 15, tetoUsdDia: 1, motivoParada: '', reverRanking: true },
 ): string {
   return layout('Ajustes', html`
 ${topo('ajustes')}
@@ -63,6 +63,9 @@ ${topo('ajustes')}
     <p class="mono mudo">Analisa, uma por vez, as propostas do brainstorm que não foram a debate: sala, notas e curador, como a rodada diária. Gasta DeepSeek a cada análise.</p>
     <label>Intervalo entre análises, em minutos (5 a 1440) <input name="fila_intervalo_min" type="number" min="5" max="1440" value="${fila.intervaloMin}"></label>
     <label>Teto por dia, em dólares (0,01 a 20) <input name="fila_teto_usd_dia" type="number" min="0.01" max="20" step="0.01" value="${fila.tetoUsdDia}"></label>
+    <input type="hidden" name="fila_rever_ranking_antes" value="${fila.reverRanking ? '1' : '0'}">
+    <label><input name="fila_rever_ranking" type="checkbox" value="1"${fila.reverRanking ? html` checked` : ''}> Rever as ideias do ranking quando a fila estiver vazia</label>
+    <p class="mono mudo">Sem proposta nova, debate o critério mais fraco de uma ideia do último ranking (uma por ideia por dia). Não muda força nem estado: registra a conclusão no histórico da ideia. Vale o mesmo teto e o mesmo intervalo.</p>
     <button class="botao">Salvar</button>
   </form>
 </main>`);

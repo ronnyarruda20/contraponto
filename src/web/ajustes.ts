@@ -72,7 +72,10 @@ export type AjustesFila = {
   ligada: boolean; intervaloMin: number; tetoUsdDia: number;
   /** Último motivo de falha quando a fila se desligou sozinha; '' quando não foi isso. */
   motivoParada: string;
+  /** Fila vazia: rever as ideias do último ranking. Ligado por padrão (só um '0' gravado desliga). */
+  reverRanking: boolean;
 };
+export type NovosAjustesFila = { ligada: boolean; intervaloMin: number; tetoUsdDia: number; reverRanking?: boolean };
 
 export async function lerAjustesFila(sql: Sql): Promise<AjustesFila> {
   const v = Object.fromEntries((await sql`SELECT chave, valor FROM ajuste WHERE chave LIKE 'fila\\_%'`).map((l) => [l.chave as string, String(l.valor)]));
@@ -82,7 +85,15 @@ export async function lerAjustesFila(sql: Sql): Promise<AjustesFila> {
     intervaloMin: n(v.fila_intervalo_min, 15),
     tetoUsdDia: n(v.fila_teto_usd_dia, 1),
     motivoParada: v.fila_motivo_parada ?? '',
+    reverRanking: v.fila_rever_ranking !== '0',
   };
+}
+
+/** Caixa do formulário: só vale quando mudou desde que a página foi montada (`<campo>_antes`); senão, o banco. */
+function caixaMexida(f: Record<string, unknown>, campo: string, atual: boolean): boolean {
+  const marcada = f[campo] === '1';
+  const antes = f[`${campo}_antes`] === '1' ? true : f[`${campo}_antes`] === '0' ? false : null;
+  return antes !== null && marcada !== antes ? marcada : atual;
 }
 
 /**
@@ -90,19 +101,18 @@ export async function lerAjustesFila(sql: Sql): Promise<AjustesFila> {
  * desliga quando o dono a mudou: `fila_ligada_antes` traz o estado de quando a página foi montada. Salvar sem mexer na
  * caixa mantém o banco, para uma página antiga não religar a fila que se desligou sozinha enquanto ela estava aberta.
  */
-export function prenderFila(f: Record<string, unknown>, atual: AjustesFila): { ligada: boolean; intervaloMin: number; tetoUsdDia: number } {
+export function prenderFila(f: Record<string, unknown>, atual: AjustesFila): Required<NovosAjustesFila> {
   const prenderUm = (chave: keyof typeof REGRAS_FILA, v: unknown, a: number) => {
     const r = REGRAS_FILA[chave];
     const bruto = typeof v === 'string' ? v.trim().replace(',', '.') : v;
     const n = r.inteiro ? Math.round(Number(bruto)) : Math.round(Number(bruto) * 100) / 100;
     return bruto === '' || bruto == null || !Number.isFinite(n) ? a : Math.min(r.max, Math.max(r.min, n));
   };
-  const marcada = f.fila_ligada === '1';
-  const antes = f.fila_ligada_antes === '1' ? true : f.fila_ligada_antes === '0' ? false : null;
   return {
-    ligada: antes !== null && marcada !== antes ? marcada : atual.ligada,
+    ligada: caixaMexida(f, 'fila_ligada', atual.ligada),
     intervaloMin: prenderUm('fila_intervalo_min', f.fila_intervalo_min, atual.intervaloMin),
     tetoUsdDia: prenderUm('fila_teto_usd_dia', f.fila_teto_usd_dia, atual.tetoUsdDia),
+    reverRanking: caixaMexida(f, 'fila_rever_ranking', atual.reverRanking),
   };
 }
 
@@ -110,7 +120,7 @@ export function prenderFila(f: Record<string, unknown>, atual: AjustesFila): { l
  * Ligar (de desligada para ligada) zera o motivo de "desligada sozinha" e recomeça a conta das falhas seguidas:
  * `fila_ligada_em` guarda o relógio do banco, o mesmo do `concluida_em` dos itens.
  */
-export async function gravarAjustesFila(sql: Sql, novo: { ligada: boolean; intervaloMin: number; tetoUsdDia: number }): Promise<void> {
+export async function gravarAjustesFila(sql: Sql, novo: NovosAjustesFila): Promise<void> {
   await sql.begin(async (tx) => {
     const [l] = await tx`SELECT valor FROM ajuste WHERE chave = 'fila_ligada' FOR UPDATE`;
     const gravar = (chave: string, valor: string) =>
@@ -122,6 +132,8 @@ export async function gravarAjustesFila(sql: Sql, novo: { ligada: boolean; inter
     await gravar('fila_ligada', novo.ligada ? '1' : '0');
     await gravar('fila_intervalo_min', String(novo.intervaloMin));
     await gravar('fila_teto_usd_dia', String(novo.tetoUsdDia));
+    // Sem o valor (quem chama não trata da revisão), o banco fica como está.
+    if (novo.reverRanking !== undefined) await gravar('fila_rever_ranking', novo.reverRanking ? '1' : '0');
   });
 }
 

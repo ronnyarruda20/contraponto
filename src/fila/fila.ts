@@ -1,5 +1,7 @@
 // Fila de análise contínua: as propostas do brainstorm diário que não foram a debate, uma a cada intervalo.
 // Cada análise abre uma sala, colhe a nota de cada membro e passa pelo curador, como a rodada diária.
+// Sem proposta esperando, revê uma ideia do último ranking (src/fila/revisao.ts): sala sobre o critério mais fraco,
+// sem notas e sem curador, e um evento no histórico da ideia.
 import { ideiasAbertas, lerAjustesRodada } from '../db/acervo.js';
 import type { Sql } from '../db/conexao.js';
 import * as repo from '../db/repositorio.js';
@@ -13,15 +15,24 @@ import { diaSaoPaulo, membrosRodada, type Relatorio } from '../rodada/rodada.js'
 import { descreverAcervo, descreverItens, type ItemDia } from '../rodada/texto.js';
 import type { Executor } from '../sala/executor.js';
 import { lerAjustesFila } from '../web/ajustes.js';
+import { lerEstadoSintese } from '../db/sintese.js';
+import { lerEstadoRanking } from '../ranking/ranking.js';
+import { CRITERIOS } from '../ranking/motor.js';
+import { formatarMedia, lerIdeiaRevisao, lerParaRevisao, nomeCriterio } from './revisao.js';
+
+/** O que um item é: proposta nova do brainstorm, ou revisão de uma ideia do ranking (com o critério atacado). */
+export type TipoItem = { tipo: 'nova' | 'revisao'; ideiaId: number | null; foco: { chave: string; nome: string } | null };
 
 /** Contrato de GET /api/fila (a tela da fila consome estes nomes). */
 export type EstadoFila = {
   ligada: boolean; intervaloMin: number; tetoUsdDia: number; gastoHojeUsd: number;
+  /** Com a fila vazia, rever as ideias do ranking. */
+  reverRanking: boolean;
   motivoParada: string | null;
   proximaEm: string | null;
-  atual: { id: number; titulo: string; salaId: number | null; iniciadaEm: string } | null;
-  aguardando: { total: number; itens: { id: number; titulo: string }[] };
-  recentes: { id: number; titulo: string; estado: 'ok' | 'falhou'; salaId: number | null; notaMedia: number | null; resumo: string; concluidaEm: string | null }[];
+  atual: ({ id: number; titulo: string; salaId: number | null; iniciadaEm: string } & TipoItem) | null;
+  aguardando: { total: number; itens: ({ id: number; titulo: string } & TipoItem)[] };
+  recentes: ({ id: number; titulo: string; estado: 'ok' | 'falhou'; salaId: number | null; notaMedia: number | null; resumo: string; concluidaEm: string | null } & TipoItem)[];
 };
 
 export const MAX_FALHAS_SEGUIDAS = 3;
@@ -45,7 +56,19 @@ const somar = (partes: (number | null)[]) => {
   return ok.length ? ok.reduce((a, b) => a + b, 0) : null;
 };
 
-type ItemFila = { id: number; rodadaId: number | null; chave: string; titulo: string; descricao: string; itens: number[]; custoAnterior: number | null };
+const tipoItem = (l: Record<string, any>): TipoItem => ({
+  tipo: l.tipo === 'revisao' ? 'revisao' : 'nova',
+  ideiaId: num(l.ideia_id),
+  foco: l.foco ? { chave: l.foco, nome: nomeCriterio(l.foco) } : null,
+});
+/** Trava (pg_advisory_xact_lock) da criação de revisão: duas instâncias não criam duas ao mesmo tempo. */
+const TRAVA_REVISAO = 710_010;
+const SEM_SINTESE = 'o debate terminou sem síntese pronta';
+
+type ItemFila = {
+  id: number; rodadaId: number | null; chave: string; titulo: string; descricao: string; itens: number[]; custoAnterior: number | null;
+  tipo: 'nova' | 'revisao'; ideiaId: number | null; foco: string | null;
+};
 
 export function criarFila(dep: {
   sql: Sql;
@@ -196,6 +219,105 @@ export function criarFila(dep: {
     }
   }
 
+  /**
+   * Revisão de uma ideia do ranking: uma sala sobre o critério mais fraco, sem notas e sem curador. Não muda força
+   * nem estado; o veredito da síntese vira um evento "revisao" no histórico da ideia, que o próximo ranking lê.
+   */
+  async function analisarRevisao(item: ItemFila, gasto: { rapido: Uso; forte: Uso; salaId: number | null }) {
+    const foco = CRITERIOS.find((c) => c.chave === item.foco);
+    if (!foco) throw new Error(`revisão com critério desconhecido: ${String(item.foco).slice(0, 60)}`);
+    const ideia = item.ideiaId == null ? null : await lerIdeiaRevisao(sql, item.ideiaId);
+    if (!ideia || ideia.estado === 'morta') {
+      // Morreu (ou foi apagada) enquanto a revisão esperava: nada a debater, e nada é gasto.
+      await sql`
+        UPDATE fila_analise SET estado = 'ok', nota_media = NULL, custo_usd = ${item.custoAnterior}, motivo = NULL, concluida_em = now(),
+          resultado = ${sql.json({ texto: 'a ideia foi morta (ou apagada) antes de a revisão começar: nada a debater', foco: foco.chave, ideiaId: item.ideiaId })}
+        WHERE id = ${item.id}`;
+      return;
+    }
+    const ajustes = await lerAjustesRodada(sql);
+    const doRanking = (await lerEstadoRanking(sql)).ideias.find((i) => i.ideiaId === ideia.id);
+    const media = doRanking?.criterios[foco.chave] ?? null;
+    const motivos = doRanking?.motivos.filter((m) => m.motivo) ?? [];
+    const ponto = [
+      `Critério: ${foco.nome}`,
+      `O que mede: ${foco.mede}`,
+      `Média no último ranking: ${media == null ? 'sem média' : `${formatarMedia(media)} de 10`}`,
+      'O que os membros disseram da ideia no ranking:',
+      motivos.length ? motivos.map((m) => `- ${m.membro}: ${m.motivo}`).join('\n') : '(nenhum motivo registrado)',
+      '',
+      'O debate deve dizer o que derrubaria essa fraqueza ou confirmar que ela é real, sem inventar número, empresa ou fonte.',
+    ].join('\n');
+
+    const salaId = await repo.criarSala(sql, {
+      titulo: `Revisão · ${ideia.titulo}`.slice(0, 200),
+      rodadas: ajustes.rodadasDiaria,
+      assuntos: [
+        { titulo: 'Ideia em revisão', texto: descreverAcervo([ideia]) },
+        { titulo: 'Ponto fraco a atacar', texto: ponto },
+      ],
+      membros: membrosRodada(modelos.rapido),
+    });
+    gasto.salaId = salaId;
+    await sql`UPDATE fila_analise SET sala_id = ${salaId} WHERE id = ${item.id}`;
+    await executor.iniciar(salaId);
+    await executor.ocioso(salaId);
+
+    const falas = await repo.listarFalas(sql, salaId);
+    const ultima = falas.at(-1);
+    if (ultima?.estado === 'falhou') throw new Error(`o debate parou por falha da IA: ${ultima.motivo ?? 'sem motivo'}`);
+    if (!falas.some((x) => x.estado === 'ok' || x.estado === 'cortada')) throw new Error('o debate terminou sem nenhuma fala');
+
+    const { sintese } = await lerEstadoSintese(sql, salaId);
+    const veredito = sintese?.conteudo?.veredito?.trim() || null;
+    const conclusao = veredito ?? SEM_SINTESE;
+    const notaMedia = veredito ? sintese!.media : null;
+    const custoTotal = await custoAte(item, gasto);
+    const motivoEvento = `Revisão de "${foco.nome}" (média ${formatarMedia(media)} no ranking): ${conclusao}`.slice(0, 600);
+    // O evento e o "ok" do item valem juntos.
+    const registrou = await sql.begin(async (tx) => {
+      const [i] = await tx`SELECT estado FROM ideia WHERE id = ${ideia.id} FOR UPDATE`;
+      const viva = Boolean(i) && i.estado !== 'morta';
+      if (viva) await tx`INSERT INTO ideia_evento (ideia_id, tipo, motivo, autor) VALUES (${ideia.id}, 'revisao', ${motivoEvento}, 'fila')`;
+      const texto = viva ? conclusao : `a ideia foi morta (ou apagada) durante a revisão: nada foi registrado no histórico. ${conclusao}`;
+      await tx`
+        UPDATE fila_analise SET estado = 'ok', nota_media = ${notaMedia}, custo_usd = ${custoTotal}, motivo = NULL, concluida_em = now(),
+          resultado = ${tx.json({ texto, foco: foco.chave, ideiaId: ideia.id })}
+        WHERE id = ${item.id}`;
+      return viva;
+    });
+    // Depois da transação, e só se o histórico mudou: uma falha ao pedir não muda o item.
+    if (registrou) {
+      try {
+        await dep.ranking?.pedir('fila');
+      } catch (e) {
+        console.error(`Fila de análise: não consegui pedir o ranking do acervo depois da revisão ${item.id}:`, e);
+      }
+    }
+  }
+
+  /**
+   * Com a fila vazia: cria a próxima revisão, se houver. Devolve null para seguir à reivindicação, ou o motivo de não
+   * haver revisão. Numa transação com trava: a segunda instância espera e já acha o item da primeira.
+   */
+  async function criarRevisao(): Promise<string | null> {
+    return sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(${TRAVA_REVISAO})`;
+      const [o] = await tx`SELECT count(*)::int n FROM fila_analise WHERE estado IN ('aguardando', 'analisando')`;
+      if (o.n > 0) return null;
+      const r = await lerParaRevisao(tx as unknown as Sql, agora());
+      if (!r.escolha) return r.motivo;
+      const [ideia] = await tx`SELECT titulo, descricao FROM ideia WHERE id = ${r.escolha.ideiaId}`;
+      if (!ideia) return null;
+      await tx`
+        INSERT INTO fila_analise (tipo, ideia_id, foco, rodada_id, chave, titulo, descricao, criada_em)
+        VALUES ('revisao', ${r.escolha.ideiaId}, ${r.escolha.foco}, NULL, ${`r${r.escolha.ideiaId}-${r.escolha.foco}-${diaSaoPaulo(agora())}`},
+                ${ideia.titulo}, ${ideia.descricao}, ${agora()})
+        ON CONFLICT DO NOTHING`;
+      return null;
+    }) as Promise<string | null>;
+  }
+
   /** Falas e sínteses da sala (somadas do banco) + notas e curador + o que tentativas anteriores já tinham gastado. */
   async function custoAte(item: ItemFila, gasto: { rapido: Uso; forte: Uso; salaId: number | null }): Promise<number | null> {
     const partes: (number | null)[] = [item.custoAnterior, await custo(gasto.rapido, modelos.rapido), await custo(gasto.forte, modelos.forte)];
@@ -232,7 +354,7 @@ export function criarFila(dep: {
 
   function disparar(item: ItemFila) {
     const gasto = { rapido: { ...USO_ZERO }, forte: { ...USO_ZERO }, salaId: null as number | null };
-    const p = analisar(item, gasto)
+    const p = (item.tipo === 'revisao' ? analisarRevisao : analisar)(item, gasto)
       .catch(async (e) => {
         const motivo = String((e as Error)?.message ?? e).slice(0, 500);
         const custoTotal = await custoAte(item, gasto).catch(() => item.custoAnterior);
@@ -279,20 +401,26 @@ export function criarFila(dep: {
         ultimoMeu = null;
         await sql.begin((tx) => devolverPresos(tx as unknown as Sql, 'a análise parou sem conseguir gravar o resultado', preso));
       }
-      const { motivos } = await avaliar();
+      const { aj, motivos } = await avaliar();
       const motivo = motivos.find((m) => m != null);
-      if (motivo) return motivo;
-      // Reivindica numa instrução só: o mais antigo aguardando vira analisando. O índice único segura a segunda.
+      // "Fila vazia" é o último motivo: se é ele, todo o resto (teto, intervalo, rodada, preço) já passou.
+      if (motivo === MOTIVO.vazia && aj.reverRanking) {
+        const semRevisao = await criarRevisao();
+        if (semRevisao) return semRevisao;
+      } else if (motivo) return motivo;
+      // Reivindica numa instrução só: o mais antigo aguardando vira analisando (proposta nova antes de revisão).
+      // O índice único segura a segunda.
       const [l] = await sql`
         UPDATE fila_analise SET estado = 'analisando', iniciada_em = ${agora()}, tentativas = tentativas + 1, sala_id = NULL
-        WHERE id = (SELECT id FROM fila_analise WHERE estado = 'aguardando' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+        WHERE id = (SELECT id FROM fila_analise WHERE estado = 'aguardando' ORDER BY (tipo = 'revisao'), id LIMIT 1 FOR UPDATE SKIP LOCKED)
           AND NOT EXISTS (SELECT 1 FROM fila_analise WHERE estado = 'analisando')
-        RETURNING id, rodada_id, chave, titulo, descricao, itens, custo_usd`;
+        RETURNING id, rodada_id, chave, titulo, descricao, itens, custo_usd, tipo, ideia_id, foco`;
       if (!l) return MOTIVO.vazia;
       disparar({
         id: Number(l.id), rodadaId: num(l.rodada_id), chave: l.chave, titulo: l.titulo, descricao: l.descricao,
         itens: (Array.isArray(l.itens) ? l.itens : []).map(Number).filter((n: number) => Number.isSafeInteger(n) && n > 0),
         custoAnterior: num(l.custo_usd),
+        tipo: l.tipo === 'revisao' ? 'revisao' : 'nova', ideiaId: num(l.ideia_id), foco: l.foco ?? null,
       });
       return 'iniciou';
     } catch (e) {
@@ -314,24 +442,28 @@ export function criarFila(dep: {
     async estado(): Promise<EstadoFila> {
       const { aj, gastoHoje, proxima, motivos } = await avaliar();
       // "Já analisando" e o intervalo não são parada: a tela mostra a análise atual e `proximaEm`.
-      const [atual] = await sql`SELECT id, titulo, sala_id, iniciada_em FROM fila_analise WHERE estado = 'analisando' LIMIT 1`;
+      const [atual] = await sql`SELECT id, titulo, sala_id, iniciada_em, tipo, ideia_id, foco FROM fila_analise WHERE estado = 'analisando' LIMIT 1`;
       // Com análise em andamento, só a fila desligada é parada; o resto vale para a próxima e a tela já mostra a atual.
       const [desligada, , rodada, , teto, ...resto] = motivos;
-      const motivoParada = (atual ? desligada : [desligada, rodada, teto, ...resto].find((m) => m != null)) ?? null;
+      let motivoParada = (atual ? desligada : [desligada, rodada, teto, ...resto].find((m) => m != null)) ?? null;
+      // Fila vazia com a revisão ligada: não é parada se há revisão para o próximo tick; senão, diz por que não há.
+      if (motivoParada === MOTIVO.vazia && aj.reverRanking) motivoParada = (await lerParaRevisao(sql, agora())).motivo;
       const [{ total }] = await sql`SELECT count(*)::int total FROM fila_analise WHERE estado = 'aguardando'`;
-      const espera = await sql`SELECT id, titulo FROM fila_analise WHERE estado = 'aguardando' ORDER BY id LIMIT 10`;
+      // Na ordem em que serão reivindicados: proposta nova antes de revisão.
+      const espera = await sql`SELECT id, titulo, tipo, ideia_id, foco FROM fila_analise WHERE estado = 'aguardando' ORDER BY (tipo = 'revisao'), id LIMIT 10`;
       const recentes = await sql`
-        SELECT id, titulo, estado, sala_id, nota_media, resultado->>'texto' texto, motivo, concluida_em FROM fila_analise
+        SELECT id, titulo, estado, sala_id, nota_media, resultado->>'texto' texto, motivo, concluida_em, tipo, ideia_id, foco FROM fila_analise
         WHERE estado IN ('ok', 'falhou') ORDER BY concluida_em DESC NULLS LAST, id DESC LIMIT 10`;
       return {
         ligada: aj.ligada, intervaloMin: aj.intervaloMin, tetoUsdDia: aj.tetoUsdDia, gastoHojeUsd: gastoHoje,
+        reverRanking: aj.reverRanking,
         motivoParada,
         proximaEm: !motivoParada && proxima && agora() < proxima ? proxima.toISOString() : null,
-        atual: atual ? { id: Number(atual.id), titulo: atual.titulo, salaId: num(atual.sala_id), iniciadaEm: iso(atual.iniciada_em)! } : null,
-        aguardando: { total, itens: espera.map((e) => ({ id: Number(e.id), titulo: e.titulo })) },
+        atual: atual ? { id: Number(atual.id), titulo: atual.titulo, salaId: num(atual.sala_id), iniciadaEm: iso(atual.iniciada_em)!, ...tipoItem(atual) } : null,
+        aguardando: { total, itens: espera.map((e) => ({ id: Number(e.id), titulo: e.titulo, ...tipoItem(e) })) },
         recentes: recentes.map((r) => ({
           id: Number(r.id), titulo: r.titulo, estado: r.estado, salaId: num(r.sala_id), notaMedia: num(r.nota_media),
-          resumo: (r.estado === 'ok' ? r.texto : r.motivo) ?? '', concluidaEm: iso(r.concluida_em),
+          resumo: (r.estado === 'ok' ? r.texto : r.motivo) ?? '', concluidaEm: iso(r.concluida_em), ...tipoItem(r),
         })),
       };
     },

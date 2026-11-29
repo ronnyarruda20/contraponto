@@ -3,7 +3,7 @@ import { lerTexto } from './repositorio.js';
 
 export type EstadoIdeia = 'nova' | 'em_teste' | 'forte' | 'morta';
 export const ESTADOS: EstadoIdeia[] = ['nova', 'em_teste', 'forte', 'morta'];
-export type EventoIdeia = { tipo: string; motivo: string; autor: 'curador' | 'dono'; criadaEm: Date };
+export type EventoIdeia = { tipo: string; motivo: string; autor: 'curador' | 'dono' | 'fila'; criadaEm: Date };
 export type IdeiaAberta = {
   id: number; titulo: string; descricao: string; teste: string; estado: EstadoIdeia; forca: number; eventos: EventoIdeia[];
 };
@@ -60,7 +60,7 @@ export type Grafo = {
 };
 export type IdeiaDetalhe = {
   id: number; titulo: string; descricao: string; teste: string; estado: EstadoIdeia; forca: number; criadaEm: Date; atualizadaEm: Date;
-  eventos: { tipo: string; motivo: string; autor: 'curador' | 'dono'; criadaEm: Date; dia: string | null }[];
+  eventos: { tipo: string; motivo: string; autor: 'curador' | 'dono' | 'fila'; criadaEm: Date; dia: string | null }[];
   itens: { id: number; fonte: string; titulo: string; link: string | null; resumo: string }[];
   relacoes: { id: number; titulo: string; tipo: TipoRelacao; sentido: 'saida' | 'entrada' }[];
 };
