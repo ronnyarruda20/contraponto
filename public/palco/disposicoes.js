@@ -44,9 +44,13 @@ export function anfiteatro(n, largura, altura) {
   const cx = largura / 2, filas = fileirasDe(n);
   let cy, raios, ini, fim, palcoY;
   if (filas.length === 1) {
-    const abre = n < 2 ? 0 : Math.min(130, 26 * (n - 1));
+    // A abertura do arco sai da distância desejada entre assentos (154 px em tela larga, menos quando a
+    // caixa é estreita), e não de um ângulo fixo: no celular o raio é pequeno e os assentos se amontoavam.
+    const rx = Math.max(20, Math.min(largura / 2 - 60, 340));
+    const passo = Math.min(154, (largura - 40) / Math.max(n, 2));
+    const abre = n < 2 ? 0 : Math.min(150, ((passo / rx) * 180 / Math.PI) * (n - 1));
     cy = altura * 0.5; ini = 90 - abre / 2; fim = 90 + abre / 2; palcoY = altura * 0.58;
-    raios = [[Math.max(20, Math.min(largura / 2 - 60, 340)), altura * 0.36]];
+    raios = [[rx, altura * 0.36]];
   } else {
     const rxMax = Math.max(40, Math.min(largura / 2 - 24, 560));
     ini = 15; fim = 165;
@@ -69,7 +73,9 @@ export function anfiteatro(n, largura, altura) {
   const assentos = comDiametros(pts, grupoDe, filas.length === 1 ? 88 : 52, largura, altura);
   let livre = Infinity;
   for (const s of assentos) livre = Math.min(livre, Math.hypot(s.x - cx, s.y - palcoY) - s.d / 2);
-  const d = Math.max(1, Math.min(132, 1.7 * livre, 1.98 * Math.min(cx, altura - palcoY, palcoY)));
+  // Em caixa estreita o falante também encolhe: no máximo 28% da largura. O fator 1,4 (de um máximo de 2)
+  // deixa uma folga visível até o assento mais próximo, para os anéis do falante não o cobrirem.
+  const d = Math.max(1, Math.min(132, largura * 0.28, 1.4 * livre, 1.98 * Math.min(cx, altura - palcoY, palcoY)));
   return { assentos, falante: { x: cx, y: palcoY, d }, guias };
 }
 

@@ -1,6 +1,9 @@
 /* Palco vivo: orbes posicionados por transform, três disposições, fios em SVG.
    Animação só em transform e opacity. O prefers-reduced-motion já é tratado no palco.css. */
 
+/* Nada do palco (legenda do falante, anéis) alarga a página no celular. */
+body { overflow-x: clip; }
+
 /* A cena é mais larga que o resto da página: 50 vozes precisam de espaço. */
 .cena { position: relative; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: center; --largura-palco: min(1180px, 96vw); }
 
@@ -12,9 +15,9 @@
 .palco-modelos button:focus-visible, .orbe:focus-visible, .trecho:focus-visible { outline: 2px solid #FFB547; outline-offset: 3px; }
 
 /* Margem negativa: o palco passa dos lados da coluna da página, centrado, sem alargar a coluna. */
-.palco { position: relative; justify-self: start; width: var(--largura-palco); margin-inline: calc((100% - var(--largura-palco)) / 2); height: clamp(260px, 30vw, 380px); }
+.palco { position: relative; justify-self: start; width: var(--largura-palco); margin-inline: calc((100% - var(--largura-palco)) / 2); height: clamp(300px, 30vw, 380px); }
 /* Sala pequena: palco mais baixo, para a fala caber na tela sem rolar. */
-.palco[data-vozes="poucas"] { height: clamp(240px, 24vw, 300px); }
+.palco[data-vozes="poucas"] { height: clamp(280px, 24vw, 300px); }
 .cena[data-disposicao="mesa"] .palco { height: clamp(380px, 40vw, 500px); }
 .palco-fios { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .guia { fill: none; stroke: rgba(255,255,255,.06); stroke-width: 1.5; }
@@ -114,7 +117,12 @@
 @keyframes ondula { from { transform: scaleY(1); } to { transform: scaleY(3); } }
 
 @media (max-width: 700px) {
-  .palco-controles { justify-self: center; justify-content: center; }
+  .palco-controles { justify-self: center; justify-content: center; gap: 6px; }
+  .palco-modelos button { padding: 4px 9px; font-size: 11px; }
+  .palco-legenda { max-width: 92vw; }
+  .palco-legenda strong { font-size: 15px; }
+  .fala-atual { padding: 14px 16px; }
+  .orbe-nome { font-size: 12px; }
   .cena[data-disposicao="mesa"] > .fala-atual { width: 64%; padding: 12px 14px; }
   .cena[data-disposicao="mesa"] > .fala-atual p.texto { font-size: 14px; }
 }

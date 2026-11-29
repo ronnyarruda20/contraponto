@@ -72,6 +72,8 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
     const plano = DISPOSICOES[nome](n, L, A, { grupos });
     guias.replaceChildren(...plano.guias.map((d) => { const p = svg('path', 'guia'); p.setAttribute('d', d); return p; }));
     let alvoFalante = null, assentoFalante = null;
+    // Largura que o nome sob o assento pode ocupar: a distância até o assento mais próximo.
+    const folgaDe = (a) => { let m = Infinity; for (const b of plano.assentos) if (b !== a) m = Math.min(m, Math.hypot(a.x - b.x, a.y - b.y)); return m; };
     for (const [id, o] of orbes) {
       const assento = plano.assentos[o.i];
       let alvo = assento;
@@ -89,6 +91,7 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
       if (o.rotulo) {
         o.rotulo.style.setProperty('--x', assento.x.toFixed(1));
         o.rotulo.style.setProperty('--y', (assento.y + assento.d / 2 + 6).toFixed(1));
+        o.rotulo.style.maxWidth = `${Math.max(36, Math.min(170, folgaDe(assento) - 8)).toFixed(0)}px`;
         o.rotulo.classList.toggle('oculto', id === falante); // quem fala já tem a legenda com nome e papel
       }
     }
