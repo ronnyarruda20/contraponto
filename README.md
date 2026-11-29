@@ -123,7 +123,8 @@ flowchart LR
 - **Filtro anti-eco:** se um membro começa a se repetir (similaridade de Jaccard acima de 0,6 com uma fala
   anterior dele), a sala pausa e avisa *"entrando em eco"*.
 - **No fim:** uma **síntese** com pontos de acordo, divergências e veredito, e um **placar** em que cada membro
-  dá nota de 0 a 10 ao assunto. O gráfico de concordância mostra quem ficou isolado.
+  dá nota de 0 a 10 ao assunto. O gráfico de concordância mostra quem ficou isolado, e o botão *Exportar .md*
+  baixa a sala inteira (assuntos, membros, fio, síntese, placar e custo) em Markdown.
 - **Custo visível:** tokens e dólares em cada fala, total no topo (*"US$ 0,042 · 18 falas"*). O custo é gravado
   na hora, então mudar a tabela de preços depois não reescreve o passado.
 
@@ -325,7 +326,13 @@ acervo, ver o diagnóstico e mudar ajustes e preços. Ele só fala com a API HTT
 
 As ferramentas de leitura rodam sem perguntar; as que mudam algo pedem confirmação, e as marcadas com 💰 gastam
 crédito da DeepSeek. O token vale como sessão só em `/api/*`: nenhuma página abre com ele.
+
+Para chamar uma sala de dentro de um agente: `consultar_sala` 💰 cria a sala (os 3 membros padrão e 2 rodadas, se você
+não disser outros), espera a conversa e a síntese e devolve síntese, placar, custo e o id, em até 8 minutos.
+`ver_sintese` e `exportar_sala` só leem; `sintetizar_sala` 💰 pede uma síntese nova.
 Fumaça sem gastar crédito: `npm run fumaca:mcp`.
+
+`consultar_sala` pode levar até ~8 minutos; se o Claude Code cortar antes, defina `MCP_TOOL_TIMEOUT` (em milissegundos) com pelo menos 540000. Em qualquer corte, siga com `esperar_sala`/`ver_sintese` usando o id da sala.
 
 ## 🗺️ Roteiro
 
@@ -369,6 +376,7 @@ DeepSeek (o cliente fica isolado para permitir isso depois) · ferramentas para 
 | [Plano 4: produção](docs/superpowers/plans/2026-11-29-plano-4-producao.md) | imagem, compose com tetos, deploy e agendamento |
 | [Plano 5: monitor](docs/superpowers/plans/2026-11-29-plano-5-monitor.md) | retrato das fontes do coletor e tela de acompanhamento |
 | [Plano 6: MCP de operação](docs/superpowers/plans/2026-11-29-plano-6-mcp.md) | token de operador, rotas JSON e as ferramentas do Claude |
+| [Plano 7: síntese e placar](docs/superpowers/plans/2026-11-29-plano-7-sintese.md) | relator, nota de cada membro, exportação em Markdown e `consultar_sala` |
 | [Roteiro de implementação](docs/superpowers/roteiro.md) | ordem dos planos, portões e status (`bash docs/superpowers/status.sh`) |
 | [Produção](docs/producao.md) | subir no servidor, proxy reverso, atualizar e backup |
 | [Agendamento](docs/agendamento.md) | contrato para o sistema de fora: itens, rodada diária e relatório |

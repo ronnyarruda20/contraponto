@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from '../src/db/conexao.js';
 import * as repo from '../src/db/repositorio.js';
+import { lerEstadoSintese } from '../src/db/sintese.js';
 import { gravarItens, validarEntrada } from '../src/externo/entrada.js';
 import { criarRodadas, diaSaoPaulo } from '../src/rodada/rodada.js';
 import { criarExecutor } from '../src/sala/executor.js';
@@ -263,6 +264,25 @@ describe('rodada diária', () => {
     expect(u.fios.map((f) => f.estado)).toEqual(u.fios.map(() => 'falhou'));
     // As salas abertas seguem rodando: espera todas terminarem antes de o arquivo fechar o banco.
     for (const f of u.fios) await real.ocioso(f.salaId!);
+  });
+
+  it('síntese que falha nas salas de debate não muda nada: fios ok, rodada pronta', async () => {
+    await chegam('s1', 's2');
+    const cli = clienteRodada({
+      relator: () => { throw new Error('relator caiu'); },
+      nota: (m) => (m === 'Cético' ? 'não é json' : { nota: 99, motivo: 'fora da escala' }),
+    });
+    const r = montar(cli, '2026-12-17');
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u.estado).toBe('pronta');
+    expect(u.fios.length).toBeGreaterThan(0);
+    expect(u.fios.map((f) => f.estado)).toEqual(u.fios.map(() => 'ok'));
+    expect(cli.sintese.relator).toBe(u.fios.length);
+    for (const f of u.fios) {
+      expect(await lerEstadoSintese(sql, f.salaId!)).toEqual({ sintese: null, andamento: 'falhou', motivo: 'erro inesperado: relator caiu' });
+    }
   });
 
   // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.

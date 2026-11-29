@@ -10,12 +10,14 @@ import { lerMonitor } from '../db/monitor.js';
 import { gravarPreco, listarPrecos, validarPreco } from '../db/precos.js';
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
+import { custoSinteses, lerEstadoSintese } from '../db/sintese.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import { gravarEstado, validarEstado } from '../externo/estado.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
 import { gravarAjustes, lerTodosAjustes, MAX_CONTEXTO, prender, validarAjustes } from './ajustes.js';
 import { criarAuth } from './auth.js';
+import { montarMarkdown } from './exportar.js';
 import { MEMBROS_PADRAO, paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
 import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
 import { paginaMonitor } from './paginaMonitor.js';
@@ -191,6 +193,7 @@ export function criarApp(dep: {
       for (const fala of await repo.listarFalas(sql, id)) await stream.writeSSE({ event: 'fala', data: JSON.stringify(fala) });
       const atual = (await repo.lerSala(sql, id)) ?? s;
       await stream.writeSSE({ event: 'estado', data: JSON.stringify({ estado: atual.estado, motivo: atual.motivoPausa }) });
+      await stream.writeSSE({ event: 'sintese', data: JSON.stringify({ tipo: 'sintese', ...(await lerEstadoSintese(sql, id)) }) });
       while (!stream.aborted) {
         if (!fila.length) {
           await Promise.race([new Promise<void>((ok) => (acordar = ok)), stream.sleep(25_000)]);
@@ -200,6 +203,41 @@ export function criarApp(dep: {
         const e = fila.shift()!;
         await stream.writeSSE({ event: e.tipo, data: JSON.stringify(e.tipo === 'fala' ? e.fala : e) });
       }
+    });
+  });
+
+  // ---- Síntese e exportação
+  const salaDaRota = async (texto: string) => (idValido(texto) ? repo.lerSala(sql, Number(texto)) : null);
+  const markdown = async (sala: repo.SalaCompleta) => montarMarkdown({
+    sala, falas: await repo.listarFalas(sql, sala.id), estado: await lerEstadoSintese(sql, sala.id), custoSinteses: await custoSinteses(sql, sala.id),
+  });
+
+  app.get('/api/salas/:id/sintese', async (c) => {
+    const sala = await salaDaRota(c.req.param('id'));
+    if (!sala) return c.json({ erro: 'sala não encontrada' }, 404);
+    return c.json(await lerEstadoSintese(sql, sala.id));
+  });
+
+  app.post('/api/salas/:id/sintetizar', async (c) => {
+    const sala = await salaDaRota(c.req.param('id'));
+    if (!sala) return c.json({ erro: 'sala não encontrada' }, 404);
+    const r = await executor.sintetizar(sala.id);
+    if (r === 'sem_conversa') return c.json({ erro: 'a sala ainda não tem fala de membro para sintetizar' }, 400);
+    if (r === 'em_andamento') return c.json({ erro: 'já há uma síntese em andamento nesta sala' }, 409);
+    return c.json({ ok: true, andamento: 'gerando' }, 202);
+  });
+
+  app.get('/api/salas/:id/exportar', async (c) => {
+    const sala = await salaDaRota(c.req.param('id'));
+    if (!sala) return c.json({ erro: 'sala não encontrada' }, 404);
+    return c.body(await markdown(sala), 200, { 'content-type': 'text/markdown; charset=utf-8' });
+  });
+
+  app.get('/salas/:id/exportar.md', async (c) => {
+    const sala = await salaDaRota(c.req.param('id'));
+    if (!sala) return c.notFound();
+    return c.body(await markdown(sala), 200, {
+      'content-type': 'text/markdown; charset=utf-8', 'content-disposition': `attachment; filename="sala-${sala.id}.md"`,
     });
   });
 

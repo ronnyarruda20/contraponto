@@ -13,6 +13,16 @@ export type Pedido = {
 export type Resposta = { texto: string; uso: Uso; cortada: boolean };
 export type Motivo = 'sem_saldo' | 'chave_invalida' | 'limite' | 'api' | 'rede' | 'vazia';
 
+/** O aviso em português de cada falha: o mesmo texto na fala, na pausa da sala e na síntese. */
+export const AVISO: Record<Motivo, string> = {
+  sem_saldo: 'sem saldo na DeepSeek',
+  chave_invalida: 'chave da DeepSeek recusada',
+  limite: 'DeepSeek ocupada depois de 3 tentativas',
+  api: 'erro na API da DeepSeek',
+  rede: 'sem conexão com a DeepSeek',
+  vazia: 'a DeepSeek devolveu resposta vazia',
+};
+
 export class ErroDeepSeek extends Error {
   constructor(public motivo: Motivo, detalhe: string, public repete: boolean) {
     super(`${motivo}: ${detalhe}`);

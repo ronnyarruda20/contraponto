@@ -97,3 +97,65 @@ fonte.addEventListener('pensando', (m) => {
   destacar(p.salaMembroId);
   mostrarAtual(null, { nome: p.nome, cor: porId[p.salaMembroId]?.cor });
 });
+
+
+// ---- Síntese e placar (Plano 7): tudo por textContent; largura e posição das barras por style.
+const quando = (iso) => new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+const decimal = (v) => v.toFixed(1).replace('.', ',');
+
+function blocoLista(titulo, itens) {
+  const b = el('div', 'sintese-bloco');
+  b.append(el('h3', null, titulo));
+  if (!itens.length) { b.append(el('p', 'mudo', 'nenhum')); return b; }
+  const ul = el('ul');
+  for (const t of itens) ul.append(el('li', null, t));
+  b.append(ul);
+  return b;
+}
+
+function desenharPlacar(s) {
+  const p = $('#placar');
+  p.replaceChildren(el('h3', null, 'Placar'), el('p', 'mono mudo', s.media == null ? 'sem média: nenhuma nota válida' : 'média ' + decimal(s.media)));
+  for (const n of s.notas) {
+    const linha = el('div', 'placar-linha');
+    linha.style.setProperty('--cor', porId[n.salaMembroId]?.cor || '#A99BFF');
+    const cab = el('div', 'placar-cab');
+    cab.append(el('span', 'placar-nome', n.nome), el('span', 'mono', n.nota == null ? 'sem nota' : String(n.nota)));
+    if (s.isolados.includes(n.salaMembroId)) cab.append(el('span', 'placar-isolado mono', 'isolado'));
+    const trilho = el('div', 'placar-trilho');
+    if (n.nota != null) { const barra = el('div', 'placar-barra'); barra.style.width = n.nota * 10 + '%'; trilho.append(barra); }
+    if (s.media != null) { const media = el('i', 'placar-media'); media.style.left = s.media * 10 + '%'; media.title = 'média'; trilho.append(media); }
+    linha.append(cab, trilho, el('p', 'placar-motivo mudo', n.motivo));
+    p.append(linha);
+  }
+  p.hidden = false;
+}
+
+function sintese(e) {
+  const s = e.sintese;
+  if (s) {
+    const veredito = el('div', 'sintese-bloco');
+    veredito.append(el('h3', null, 'Veredito'), el('p', 'sintese-veredito', s.conteudo.veredito));
+    $('#sintese-corpo').replaceChildren(blocoLista('Acordos', s.conteudo.acordos), blocoLista('Divergências', s.conteudo.divergencias), veredito);
+    $('#sintese-corpo').hidden = false;
+    $('#sintese-meta').textContent = quando(s.criadaEm) + ' · ' + (s.custoUsd == null ? 'sem preço' : dinheiro(s.custoUsd));
+    desenharPlacar(s);
+  }
+  const aviso = $('#sintese-estado');
+  aviso.textContent = e.andamento === 'gerando' ? 'gerando síntese…'
+    : e.andamento === 'falhou' ? 'a síntese falhou: ' + (e.motivo || 'sem motivo')
+    : s ? '' : 'Sem síntese ainda: ela sai quando as rodadas acabam.';
+  aviso.hidden = !aviso.textContent;
+  const botao = $('#refazer');
+  botao.disabled = e.andamento === 'gerando';
+  botao.textContent = e.andamento === 'falhou' ? 'Tentar de novo' : 'Refazer síntese';
+}
+
+$('#refazer').onclick = async () => {
+  const r = await post('sintetizar');
+  if (r.ok) return;
+  const corpo = await r.json().catch(() => ({}));
+  $('#sintese-estado').textContent = corpo.erro || 'não deu para pedir a síntese';
+  $('#sintese-estado').hidden = false;
+};
+fonte.addEventListener('sintese', (m) => sintese(JSON.parse(m.data)));

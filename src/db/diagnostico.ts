@@ -8,7 +8,10 @@ export type Diagnostico = {
   deepseekEmUso: number;
 };
 
-/** Retrato para o operador. Gasto: falas por modelo + a parte da rodada diária que não é fala (triagem, brainstorm, curador). */
+/**
+ * Retrato para o operador. Gasto: falas por modelo + a parte da rodada diária que não é fala (triagem, brainstorm, curador)
+ * + as sínteses (relator e placar numa linha só: o custo de cada versão é a soma de modelos diferentes).
+ */
 export async function lerDiagnostico(sql: Sql, deepseekEmUso: number): Promise<Diagnostico> {
   const migracoes = await sql`SELECT nome FROM _migracao ORDER BY nome`;
   const rodando = await sql`SELECT id, titulo FROM sala WHERE estado = 'rodando' ORDER BY id DESC`;
@@ -27,6 +30,9 @@ export async function lerDiagnostico(sql: Sql, deepseekEmUso: number): Promise<D
              coalesce(r.custo_triagem, 0) + coalesce(r.custo_brainstorm, 0) + coalesce(r.custo_curador, 0)
       FROM rodada r
       WHERE r.criada_em > now() - interval '7 days' AND num_nonnulls(r.custo_triagem, r.custo_brainstorm, r.custo_curador) > 0
+      UNION ALL
+      SELECT (x.criada_em AT TIME ZONE 'America/Sao_Paulo')::date, 'síntese (relator e placar)', x.custo_usd
+      FROM sala_sintese x WHERE x.custo_usd IS NOT NULL AND x.criada_em > now() - interval '7 days'
     ) g GROUP BY g.dia, g.modelo ORDER BY g.dia DESC, g.modelo`;
   return {
     migracoes: migracoes.map((m) => m.nome as string),

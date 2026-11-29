@@ -32,11 +32,23 @@ const FRASES = [
   'concorrente local cobra menos e entrega pior',
   'próximo passo: oferta manual antes de construir',
 ];
-let chamadas = 0;
+// Pedido em modo JSON é do relator (o system começa com "Você é o relator") ou da nota de um membro; o resto é fala.
+const SINTESE = { acordos: ['o preço precisa caber no bolso do cliente'], divergencias: ['canal de venda'], veredito: 'Testar com cinco clientes antes de construir.' };
+const chamadas = { falas: 0, relator: 0, notas: 0 };
 const falsa = createServer((req, res) => {
-  req.resume();
+  let corpo = '';
+  req.on('data', (p) => { corpo += p; });
   req.on('end', () => {
-    const texto = `${FRASES[chamadas % FRASES.length]} (${++chamadas})`;
+    const pedido = JSON.parse(corpo) as { messages: { content: string }[]; response_format?: unknown };
+    let texto: string;
+    if (pedido.response_format && pedido.messages[0].content.startsWith('Você é o relator')) {
+      chamadas.relator++;
+      texto = JSON.stringify(SINTESE);
+    } else if (pedido.response_format) {
+      texto = JSON.stringify({ nota: 5 + (chamadas.notas++ % 3), motivo: 'dá para testar em uma semana' });
+    } else {
+      texto = `${FRASES[chamadas.falas % FRASES.length]} (${++chamadas.falas})`;
+    }
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ choices: [{ message: { content: texto }, finish_reason: 'stop' }], usage: { prompt_tokens: 120, completion_tokens: 30 } }));
   });
@@ -87,9 +99,10 @@ try {
   };
 
   const { tools } = await mcp.listTools();
-  conferir(tools.length === 22, `MCP por stdio com ${tools.length} ferramentas`);
+  conferir(tools.length === 26, `MCP por stdio com ${tools.length} ferramentas`);
   conferir((await chamar('saude')).banco === 'respondendo', 'saude: app no ar e banco respondendo');
   await chamar('cadastrar_preco', { modelo: 'deepseek-flash', entrada: 0.27, entrada_cache: 0.07, saida: 1.1 });
+  await chamar('cadastrar_preco', { modelo: 'deepseek-v4-pro', entrada: 0.5, entrada_cache: 0.1, saida: 2 });
   const { id } = await chamar('criar_sala', { titulo: 'Fumaça', rodadas: 2, assuntos: [{ titulo: 'Oferta', texto: 'Vale cobrar R$ 50 por um diagnóstico?' }] });
   conferir(Number.isInteger(id), `criar_sala: sala ${id} pausada`);
   conferir((await chamar('iniciar_sala', { sala_id: id })).ok === true, 'iniciar_sala');
@@ -97,11 +110,25 @@ try {
   for (let i = 0; i < 5 && espera.sala.estado === 'rodando'; i++) espera = await chamar('esperar_sala', { sala_id: id, desde_fala: 0, novas: 40 });
   conferir(espera.sala.motivoPausa === 'rodadas concluídas' && espera.falas.length === 6, `esperar_sala: ${espera.falas.length} falas, ${espera.motivo}`);
   conferir(espera.falas.every((f: { custoUsd: number | null }) => f.custoUsd != null), 'custo gravado em cada fala');
+  // A síntese automática foi reivindicada antes da pausa: espera ela sair de "gerando" (tempo de verdade, no máximo 10 s).
+  let sintese = await chamar('ver_sintese', { sala_id: id });
+  for (let i = 0; i < 50 && sintese.andamento === 'gerando'; i++) {
+    await new Promise((ok) => setTimeout(ok, 200));
+    sintese = await chamar('ver_sintese', { sala_id: id });
+  }
+  conferir(sintese.sintese?.placar.length === 3 && sintese.sintese.media === 6 && sintese.sintese.custoUsd != null,
+    `ver_sintese: síntese pronta, placar de ${sintese.sintese?.placar.length} com média ${sintese.sintese?.media} e custo`);
+  const md: string = await mcp.callTool({ name: 'exportar_sala', arguments: { sala_id: id } }).then((r) => (r.content as { text: string }[])[0].text);
+  conferir(md.startsWith('# Fumaça') && md.includes('## Síntese') && md.includes('| Membro | Nota | Motivo |'), 'exportar_sala: Markdown com fio, síntese e placar');
   await chamar('mandar_mensagem', { sala_id: id, texto: '@Cética e se for R$ 30?' });
-  conferir((await chamar('encerrar_sala', { sala_id: id })).estado === 'encerrada', 'mandar_mensagem e encerrar_sala');
+  conferir((await chamar('encerrar_sala', { sala_id: id })).estado === 'encerrada' && chamadas.relator === 1, 'mandar_mensagem e encerrar_sala (sem síntese nova)');
+  const c = await chamar('consultar_sala', { titulo: 'Consulta', rodadas: 1, assuntos: [{ titulo: 'Canal', texto: 'WhatsApp ou e-mail?' }] });
+  conferir(c.motivoPausa === 'rodadas concluídas' && c.sintese?.placar.length === 3 && c.custoUsd != null, `consultar_sala: sala ${c.salaId} de ponta a ponta com síntese`);
   const d = await chamar('diagnostico');
-  conferir(d.gasto7d.some((g: { modelo: string }) => g.modelo === 'deepseek-flash') && d.deepseekEmUso === 0, 'diagnostico: gasto por modelo e nada em andamento');
-  conferir(chamadas === 6, `DeepSeek falsa recebeu ${chamadas} chamadas`);
+  conferir(d.gasto7d.some((g: { modelo: string }) => g.modelo === 'deepseek-flash') && d.gasto7d.some((g: { modelo: string }) => g.modelo === 'síntese (relator e placar)')
+    && d.deepseekEmUso === 0, 'diagnostico: gasto por modelo, síntese e nada em andamento');
+  conferir(chamadas.falas === 9 && chamadas.relator === 2 && chamadas.notas === 6,
+    `DeepSeek falsa recebeu ${chamadas.falas} falas, ${chamadas.relator} relatores e ${chamadas.notas} notas`);
   console.log('fumaça do MCP: tudo certo');
 } catch (e) {
   falhou = true;

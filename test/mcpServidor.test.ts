@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { GASTAM, LEITURA, MUDAM } from '../mcp/ferramentas.js';
 
 describe('mcp/servidor.ts', () => {
-  it('sobe por stdio, lista as 22 ferramentas e, sem token, pede CONTRAPONTO_TOKEN', async () => {
+  it('sobe por stdio, lista as 26 ferramentas e, sem token, pede CONTRAPONTO_TOKEN', async () => {
     const env = Object.fromEntries(Object.entries(process.env).filter((e): e is [string, string] => e[1] != null));
     const transporte = new StdioClientTransport({
       command: process.execPath,

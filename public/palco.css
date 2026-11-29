@@ -151,3 +151,28 @@ legend { font-weight: 500; margin-bottom: 6px; }
 .monitor-fios a { text-decoration: underline; text-underline-offset: 3px; }
 .monitor-fios a:focus-visible { outline: 2px solid #FFB547; outline-offset: 3px; border-radius: 2px; }
 @media (max-width: 520px) { .topo { flex-wrap: wrap; gap: 12px; padding: 16px 20px; } .navegacao { flex-wrap: wrap; } }
+
+
+/* Plano 7: síntese e placar (só classes .sintese-* e .placar-*) */
+.sintese-cartao { width: 100%; padding: 22px 26px; display: grid; gap: 14px; }
+.sintese-cartao [hidden] { display: none; }
+.sintese-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.sintese-cartao h2 { margin: 0; font-weight: 500; font-size: 20px; }
+.sintese-cartao h3 { margin: 0 0 6px; font: 500 12px var(--mono); color: var(--mudo); text-transform: uppercase; letter-spacing: .12em; }
+.sintese-cartao p { margin: 0; }
+.sintese-cartao ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.sintese-corpo { display: grid; gap: 14px; }
+.sintese-veredito { font-size: 18px; line-height: 1.45; white-space: pre-wrap; }
+.sintese-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
+.sintese-acoes button:disabled { opacity: .5; cursor: default; }
+.sintese-marcador { color: #3EE6C4; }
+.placar { display: grid; gap: 12px; padding-top: 14px; border-top: 1px solid var(--linha); }
+.placar-linha { display: grid; gap: 4px; }
+.placar-cab { display: flex; gap: 8px; align-items: baseline; }
+.placar-nome { color: var(--cor); font-weight: 500; }
+.placar-trilho { position: relative; height: 12px; border-radius: 999px; background: rgba(255,255,255,.06); }
+.placar-barra { height: 100%; border-radius: 999px; background: linear-gradient(90deg, color-mix(in srgb, var(--cor) 45%, transparent), var(--cor));
+  box-shadow: 0 0 12px color-mix(in srgb, var(--cor) 45%, transparent); }
+.placar-media { position: absolute; top: -5px; bottom: -5px; width: 2px; margin-left: -1px; border-radius: 2px; background: var(--texto); }
+.placar-isolado { color: #FF4D6D; border: 1px solid rgba(255,77,109,.5); border-radius: 999px; padding: 0 8px; }
+.placar-motivo { font-size: 14px; }

@@ -61,6 +61,20 @@ describe('mcp/api', () => {
     expect([rede.status, rede.message]).toEqual([0, 'o app não respondeu em http://app.teste: fetch failed']);
   });
 
+  it('texto devolve o corpo cru (mesmo que pareça JSON) e traduz os erros igual', async () => {
+    const respostas: Record<string, Response> = {
+      '/md': new Response('# Sala\n\n{"a":1}', { status: 200, headers: { 'content-type': 'text/markdown; charset=utf-8' } }),
+      '/json': json({ a: 1 }),
+      '/nada': json({ erro: 'sala não encontrada' }, 404),
+    };
+    const { f, chamadas } = fetchFalso((c) => respostas[new URL(c.url).pathname]);
+    const api = criarApi({ url: 'http://app.teste', token: 'tok', fetch: f });
+    expect(await api.texto('/md')).toBe('# Sala\n\n{"a":1}');
+    expect(await api.texto('/json')).toBe('{"a":1}');
+    expect((await erroDe(api.texto('/nada'))).message).toBe('sala não encontrada');
+    expect(chamadas[0]).toMatchObject({ metodo: 'GET', headers: { authorization: 'Bearer tok' } });
+  });
+
   it('saude não lança por status: devolve ok e o código', async () => {
     const { f } = fetchFalso(() => json({ ok: false }, 503));
     expect(await criarApi({ url: 'http://app.teste', token: 'tok', fetch: f }).saude()).toEqual({ ok: false, status: 503 });

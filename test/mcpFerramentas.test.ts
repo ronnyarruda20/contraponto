@@ -57,10 +57,10 @@ async function ok(name: string, args: Record<string, unknown> = {}) {
 }
 
 describe('lista de ferramentas', () => {
-  it('as 22 da spec; 💰 só nas que gastam; leitura marcada como só leitura', async () => {
+  it('as 26 da spec; 💰 só nas que gastam; leitura marcada como só leitura', async () => {
     const { tools } = await cliente.listTools();
     expect(tools.map((x) => x.name).sort()).toEqual([...LEITURA, ...GASTAM, ...MUDAM].sort());
-    expect(tools).toHaveLength(22);
+    expect(tools).toHaveLength(26);
     for (const x of tools) {
       expect(x.description!.includes('💰'), x.name).toBe((GASTAM as readonly string[]).includes(x.name));
       expect(x.annotations?.readOnlyHint === true, x.name).toBe((LEITURA as readonly string[]).includes(x.name));
@@ -199,7 +199,7 @@ describe('rodada diária e acervo', () => {
 
 describe('diagnóstico e configuração', () => {
   it('saude e diagnostico', async () => {
-    expect(await ok('saude')).toEqual({ app: 'no ar', banco: 'respondendo', migracoes: ['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql'] });
+    expect(await ok('saude')).toEqual({ app: 'no ar', banco: 'respondendo', migracoes: ['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql', '004_sintese.sql'] });
     const d = await ok('diagnostico');
     expect(d.deepseekEmUso).toBe(1);
     expect(d).toHaveProperty('salas.rodando');

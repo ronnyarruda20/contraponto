@@ -17,14 +17,30 @@ const DESCRICOES: Record<string, string> = {
   Pragmático: 'oferecer oficina presencial sobre automação',
 };
 
+// Placar padrão dos 3 membros da tela: a Cética fica isolada (média 6,3).
+const NOTAS: Record<string, number> = { Cética: 2, Pragmático: 8, Provocadora: 9 };
+export const SINTESE_FALSA = { acordos: ['o preço precisa caber no bolso do cliente'], divergencias: ['canal de venda'], veredito: 'Testar com cinco clientes antes de construir.' };
+
 export function clienteRodada(
-  op: { triagem?: (ids: number[]) => unknown; divergir?: (membro: string, itens: number[]) => unknown; curador?: (user: string) => unknown; falhaFala?: (user: string) => boolean } = {},
+  op: {
+    triagem?: (ids: number[]) => unknown; divergir?: (membro: string, itens: number[]) => unknown; curador?: (user: string) => unknown;
+    falhaFala?: (user: string) => boolean;
+    /** Resposta do relator da síntese (padrão: SINTESE_FALSA). */
+    relator?: () => unknown;
+    /** Resposta da nota de um membro (padrão: NOTAS, ou 7). */
+    nota?: (membro: string) => unknown;
+    /** Segura cada fala da sala até a promessa resolver (para o limite de tempo do consultar_sala). */
+    segurarFala?: () => Promise<void>;
+  } = {},
 ) {
   const chamadas = { triagem: 0, divergir: 0, votos: 0, falas: 0, notas: 0, curador: 0 };
+  // À parte: os testes da rodada comparam `chamadas` inteiro.
+  const sintese = { relator: 0, placar: 0 };
   const uso = { entrada: 100, entradaCache: 0, saida: 50, raciocinio: 0 };
   const json = (d: unknown): Resposta => ({ texto: typeof d === 'string' ? d : JSON.stringify(d), uso, cortada: false });
   return {
     chamadas,
+    sintese,
     async chamar(p: Pedido): Promise<Resposta> {
       const sys = p.mensagens[0].content;
       const user = p.mensagens[1].content;
@@ -60,7 +76,16 @@ export function clienteRodada(
             : { relatorio: 'Uma ideia nova.', destaques: ['n1'], operacoes: [{ op: 'criar', ref: 'n1', titulo: 'Ideia do dia', descricao: 'D', teste: 'falar com 5 donos', motivo: `item ${item}`, itens: [item], relacoes: [] }] },
         );
       }
+      if (sys.startsWith('Você é o relator')) {
+        sintese.relator++;
+        return json(op.relator ? op.relator() : SINTESE_FALSA);
+      }
+      if (sys.includes('A conversa acabou. Dê a sua nota')) {
+        sintese.placar++;
+        return json(op.nota ? op.nota(membro) : { nota: NOTAS[membro] ?? 7, motivo: `nota de ${membro}` });
+      }
       chamadas.falas++;
+      await op.segurarFala?.();
       if (op.falhaFala?.(user)) throw new ErroDeepSeek('api', 'falha simulada', false);
       const jaFalaram = user.match(/<<<FALA-/g)?.length ?? 0;
       return { texto: FRASES[jaFalaram % FRASES.length], uso, cortada: false };
