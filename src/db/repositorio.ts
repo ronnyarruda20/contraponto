@@ -9,7 +9,7 @@ export type NovoMembro = Omit<MembroSala, 'id' | 'ordem'>;
 export type EstadoSala = 'rodando' | 'pausada' | 'encerrada';
 export type SalaCompleta = {
   id: number; titulo: string; rodadas: number; estado: EstadoSala; motivoPausa: string | null; sufixo: string;
-  membros: MembroSala[]; assuntos: Assunto[];
+  membros: MembroSala[]; assuntos: Assunto[]; criadaEm: Date;
 };
 export type ResumoSala = { id: number; titulo: string; estado: EstadoSala; falas: number; custoUsd: number | null; comSintese: boolean; criadaEm: Date };
 export type FalaRegistro = FalaTurno & {
@@ -71,6 +71,7 @@ export async function lerSala(sql: Sql, id: number): Promise<SalaCompleta | null
       temperatura: num(m.temperatura), comprimento: m.comprimento as Comprimento, modelo: m.modelo, raciocinio: m.raciocinio,
     })),
     assuntos: assuntos.map((a) => ({ titulo: a.titulo, texto: a.texto })),
+    criadaEm: s.criada_em,
   };
 }
 
