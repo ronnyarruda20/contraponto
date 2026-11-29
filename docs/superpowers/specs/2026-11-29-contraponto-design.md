@@ -95,8 +95,9 @@ três iguais.
 Um chat em grupo: o Ronny e os membros no mesmo fio. Cada membro, ao falar, recebe o fio inteiro
 (com o nome de quem disse cada coisa) e pode concordar, rebater ou responder a alguém pelo nome.
 
-- **Assunto:** texto colado ou arquivo de texto enviado (código, doc, oferta). Limite de tamanho no envio
-  (padrão 200 KB) para não estourar contexto.
+- **Assuntos:** **um ou vários** por sala, cada um texto colado ou arquivo de texto enviado (código, doc,
+  oferta). Limite de tamanho somado no envio (padrão 200 KB) para não estourar contexto. Cada assunto vira
+  uma **raiz** no grafo de ideias (§3.7), e as IAs podem relacionar assuntos entre si.
 - **Modos de turno:**
   - **Rodízio** (padrão): um por vez, na ordem dos membros.
   - **Moderador:** um membro marcado como moderador escolhe, a cada passo, quem fala ou se a sala acabou.
@@ -138,6 +139,30 @@ papéis de cliente variados), **Revisão de código** (segurança · arquitetura
 (entrevistador conduz como moderador, avaliadores dão nota por critério). O Ronny escolhe, ajusta e salva
 como modelo seu.
 
+### 3.6 Grafo de ideias — v1: mapa da conversa
+
+Além das falas, a sala produz um **grafo de ideias**, montado ao vivo ao lado do fio.
+
+- **Nó (ideia):** texto curto (até ~140 caracteres), autor (membro, Ronny ou raiz de assunto), tipo
+  (`afirmacao`, `pergunta`, `evidencia`, `proposta`, `assunto`) e a fala de onde saiu.
+- **Aresta (relação):** `apoia`, `contradiz`, `aprofunda`, `responde`. Contradição e apoio têm cores próprias,
+  para mostrar onde a sala diverge e onde converge.
+- **Cartógrafo:** depois de cada fala, uma chamada à parte (modelo rápido, sem raciocínio, temperatura baixa)
+  recebe a fala nova + a lista dos nós existentes (id e texto) e devolve JSON
+  `{"ideias":[{"texto","tipo","liga":[{"alvo":<id>,"relacao":<tipo>}]}]}` com **1 a 3 ideias**.
+  Validado no servidor: alvo inexistente ou relação fora da lista é descartado e registrado; JSON inválido →
+  nenhum nó novo, a fala segue normal. O cartógrafo não é membro da sala, não fala e não entra no placar;
+  o custo dele aparece separado no gasto da sala ("mapa").
+- **Duplicata:** ideia nova com similaridade alta a um nó existente (mesmo Jaccard do anti-eco) vira aresta
+  `apoia`/`aprofunda` para ele, em vez de nó repetido.
+- **Interação (v1):** clicar num nó mostra a fala de origem; arrastar e fixar nós; apagar um nó (só da vista,
+  a fala fica); botão **"aprofundem este"**, que manda ao fio uma mensagem do Ronny citando a ideia.
+- **Prompt injection:** o texto das ideias é tratado como dado, com as mesmas regras do §3.4.
+
+**v2 (não construir agora): o grafo guia a conversa.** Modo de turno `exploracao`: a cada passo o moderador
+escolhe um **nó** para aprofundar ou contestar e qual membro fala sobre ele; a conversa se ramifica e o Ronny
+dirige clicando em nós. Reaproveita as mesmas tabelas `ideia` e `relacao`.
+
 ## 4. Arquitetura do app
 
 Quatro peças, cada uma testável sozinha:
@@ -174,9 +199,12 @@ Postgres próprio, migrações numeradas em SQL.
 | `personalidade` | id, nome, texto, temperatura, comprimento, pronta (bool) |
 | `membro` | id, nome, papel, personalidade_id, modelo, raciocinio |
 | `modelo_sala` | id, nome, modo_turno, rodadas, membros (lista ordenada de membro_id + flag moderador), pronto (bool) |
-| `sala` | id, titulo, assunto, modo_turno, rodadas, estado, criada_em, encerrada_em, sintese |
+| `sala` | id, titulo, modo_turno, rodadas, estado, criada_em, encerrada_em, sintese |
 | `sala_membro` | sala_id, membro_id, ordem, moderador — **cópia** do membro no momento da sala, para editar um membro não reescrever salas antigas |
 | `fala` | id, sala_id, autor (membro ou "ronny" ou "sintese"), texto, estado (ok, falhou, cortada), tokens_entrada, tokens_entrada_cache, tokens_saida, tokens_raciocinio, custo_usd, modelo, criada_em |
+| `assunto` | id, sala_id, ordem, titulo, texto |
+| `ideia` | id, sala_id, fala_id (nulo para raiz), assunto_id (para raiz), autor, texto, tipo, oculta (bool), x, y, fixa (bool) |
+| `relacao` | id, sala_id, de_ideia, para_ideia, tipo (apoia, contradiz, aprofunda, responde), fala_id |
 | `nota` | sala_id, sala_membro (a cópia da sala), nota (0–10 ou nulo), motivo |
 | `preco` | modelo, usd_por_milhao_entrada, usd_por_milhao_entrada_cache, usd_por_milhao_saida, vigente_desde |
 | `ajuste` | chave, valor (`max_paralelo` = 3, `limite_eco` = 0,6, `rodadas_padrao` = 3, `tamanho_max_assunto_kb` = 200) |
@@ -193,6 +221,9 @@ HTML servido pelo Hono, JavaScript mínimo, falas chegando ao vivo por **SSE**.
 - **Sala:** uma coluna por membro no modo "todos de uma vez"; fio único nos outros. Caixa de mensagem
   do Ronny com `@Nome`. Botões pausar, retomar, encerrar, sintetizar. Contador no topo:
   *"US$ 0,042 · 18 falas"*. Rodapé de cada fala: tokens e custo.
+- **Mapa:** na sala, aba ou painel lado a lado com o fio. Grafo desenhado com **Cytoscape.js** (MIT) e layout
+  de força; nós com a cor do autor, arestas coloridas pela relação, raízes de assunto destacadas; nós novos
+  chegam pelo mesmo SSE das falas.
 - **Membros e personalidades:** criar, editar, duplicar.
 - **Gasto:** hoje, semana, mês; por sala e por modelo; **saldo atual da conta DeepSeek** (lido da API).
 - **Ajustes:** `max_paralelo`, limite do anti-eco, rodadas padrão, tabela de preços.
@@ -219,6 +250,9 @@ HTML servido pelo Hono, JavaScript mínimo, falas chegando ao vivo por **SSE**.
   marcador de fim dentro do texto e com papéis falsos (`system:`); prova que o assunto sai sempre entre
   marcadores e que o sufixo muda quando há colisão. Mais uma sala real curta no fim, conferida à mão.
 - **Placar e exportação:** JSON de nota válido e inválido; o `.md` exportado contém fio, síntese, placar e custo.
+- **Cartógrafo:** JSON válido cria nós e arestas; alvo inexistente e relação fora da lista são descartados;
+  JSON inválido não cria nada e não para a sala; ideia quase igual a um nó existente vira aresta, não nó;
+  vários assuntos geram uma raiz cada.
 - **Custo**: tokens conhecidos × preço conhecido = valor esperado; mudar o preço não muda fala antiga.
 - **Sala ponta a ponta** com o servidor falso: criar, rodar 2 rodadas, Ronny intervém, reiniciar o app no
   meio e ver a sala voltar `pausada`.
@@ -233,15 +267,17 @@ HTML servido pelo Hono, JavaScript mínimo, falas chegando ao vivo por **SSE**.
 4. Sala ponta a ponta com SSE (rodízio primeiro).
 5. Personalidades, membros, modelos de sala.
 6. Síntese, placar e exportação em Markdown.
-7. Gasto e saldo.
-8. Vitrine pública (gravação, revisão e replay).
-9. Contêineres com teto, compose de produção, README de case.
+7. Grafo de ideias: cartógrafo, tabelas, mapa ao vivo.
+8. Gasto e saldo.
+9. Vitrine pública (gravação, revisão e replay — o replay toca o mapa junto).
+10. Contêineres com teto, compose de produção, README de case.
 
 **Primeiro uso real sugerido:** o modelo *Banca de entrevista* (entrevistador técnico Java · recrutador ·
 avaliador de STAR) treinando com histórias reais do autor. Uma gravação dela, sem dado pessoal, vai para a vitrine.
 
 ## 8. Para depois (anotado, não construir agora)
 
+- **v2 — o grafo guia a conversa** (modo `exploracao`, §3.6).
 - **A/B de grupos:** o mesmo assunto em duas salas com composições diferentes, sínteses lado a lado.
 - **Material de referência por membro:** um arquivo fixo anexado a um membro (tabela de preço, regulamento),
   com as mesmas regras de delimitação do §3.4.
