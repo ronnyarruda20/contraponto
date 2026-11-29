@@ -24,7 +24,9 @@ const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] :
 export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas> }) {
   const { sql, executor, cfg, rodadas } = dep;
   const app = new Hono();
-  const { rotas, exigir } = criarAuth({ senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro });
+  const { rotas, exigir, ehOperador } = criarAuth({
+    senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro, operadorToken: cfg.operadorToken,
+  });
 
   app.use('*', async (c, next) => {
     await next();
@@ -53,9 +55,11 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     }
   });
 
-  const token: MiddlewareHandler = cfg.entradaToken
+  const entrada: MiddlewareHandler = cfg.entradaToken
     ? exigirToken(cfg.entradaToken)
     : async (c) => c.json({ erro: 'entrada desligada: defina ENTRADA_TOKEN' }, 503);
+  // O operador também passa aqui; o ENTRADA_TOKEN segue valendo para o sistema de fora.
+  const token: MiddlewareHandler = async (c, next) => (ehOperador(c) ? next() : entrada(c, next));
   app.use('/api/entrada/*', token);
   app.use('/api/rodadas/*', token);
   app.use('/api/entrada/itens', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ erro: 'lote grande demais' }, 413) }));

@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { getConnInfo } from '@hono/node-server/conninfo';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { deleteCookie, getSignedCookie, setSignedCookie } from 'hono/cookie';
+import { conferirBearer } from './token.js';
 
 const HORA = 3_600_000;
 const MAX_ERROS = 5;
@@ -22,8 +23,13 @@ function ipDoCliente(c: Context): string {
   }
 }
 
-export function criarAuth(cfg: { senhaHash: string; segredo: string; seguro: boolean }, agora: () => number = Date.now) {
+export function criarAuth(
+  cfg: { senhaHash: string; segredo: string; seguro: boolean; operadorToken?: string | null },
+  agora: () => number = Date.now,
+) {
   const erros = new Map<string, number[]>();
+  // Token de operador: não passa pelo limite de erros do login (token errado é só 401).
+  const ehOperador: (c: Context) => boolean = cfg.operadorToken ? conferirBearer(cfg.operadorToken) : () => false;
   const rotas = new Hono();
 
   rotas.post('/entrar', async (c) => {
@@ -56,6 +62,8 @@ export function criarAuth(cfg: { senhaHash: string; segredo: string; seguro: boo
   });
 
   const exigir: MiddlewareHandler = async (c, next) => {
+    // O token vale como sessão só na API: página continua pedindo a senha.
+    if (c.req.path.startsWith('/api/') && ehOperador(c)) return next();
     const sessao = await getSignedCookie(c, cfg.segredo, 'sessao');
     if (!sessao) {
       if (c.req.path.startsWith('/api/') || c.req.method !== 'GET') return c.text('não autenticado', 401);
@@ -64,5 +72,5 @@ export function criarAuth(cfg: { senhaHash: string; segredo: string; seguro: boo
     await next();
   };
 
-  return { rotas, exigir };
+  return { rotas, exigir, ehOperador };
 }

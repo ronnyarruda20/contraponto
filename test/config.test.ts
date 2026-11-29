@@ -47,4 +47,13 @@ describe('lerConfig', () => {
     expect(lerConfig({ ...base, ENTRADA_TOKEN: '   ' }).entradaToken).toBeNull();
     expect(() => lerConfig({ ...base, ENTRADA_TOKEN: `${'t'.repeat(31)} ` })).toThrow(/ENTRADA_TOKEN/);
   });
+
+  it('OPERADOR_TOKEN é opcional, curto é recusado e não pode repetir o ENTRADA_TOKEN', () => {
+    expect(lerConfig(base).operadorToken).toBeNull();
+    expect(lerConfig({ ...base, OPERADOR_TOKEN: '   ' }).operadorToken).toBeNull();
+    expect(lerConfig({ ...base, OPERADOR_TOKEN: ` ${'o'.repeat(32)}
+` }).operadorToken).toBe('o'.repeat(32));
+    expect(() => lerConfig({ ...base, OPERADOR_TOKEN: 'curto' })).toThrow(/OPERADOR_TOKEN/);
+    expect(() => lerConfig({ ...base, OPERADOR_TOKEN: 't'.repeat(32), ENTRADA_TOKEN: 't'.repeat(32) })).toThrow(/diferente do ENTRADA_TOKEN/);
+  });
 });
