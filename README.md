@@ -178,6 +178,8 @@ O assunto costuma ser texto de terceiros (um e-mail, um site, código alheio) e 
 - **Login de usuário único:** senha em hash bcrypt, cookie assinado `HttpOnly; Secure; SameSite=Lax`, no máximo
   5 tentativas erradas por IP por hora.
 - **Entrada externa:** token Bearer comparado em tempo constante; links só viram link se começarem com `http(s)://`.
+- **Token de operador (MCP):** opcional, 32+ caracteres, comparado em tempo constante; vale como sessão só nas
+  rotas `/api/*`, nunca em página, e não pode ser igual ao token da entrada externa.
 - **Segredos só no `.env`**, fora do git. O repositório traz um `.env.exemplo` sem valores.
 
 ---
@@ -252,6 +254,21 @@ local**, sem gastar crédito; o motor é testado sem rede; há testes próprios 
 
 ---
 
+## 🤖 Operar pelo Claude (MCP)
+
+Um servidor MCP em `mcp/` deixa o Claude Code operar o app: criar e rodar salas, acompanhar a rodada diária e o
+acervo, ver o diagnóstico e mudar ajustes e preços. Ele só fala com a API HTTP do app, com um token de operador.
+
+1. No `.env` do app: `OPERADOR_TOKEN=` com 32+ caracteres aleatórios, diferente do `ENTRADA_TOKEN`
+   (`node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`). Reinicie o app.
+2. No terminal de onde você abre o Claude Code: `export CONTRAPONTO_TOKEN=<o mesmo token>` (e `CONTRAPONTO_URL`,
+   se o app não estiver em `http://localhost:3000`).
+3. Abra o Claude Code na pasta do repo e aprove o servidor `contraponto` do `.mcp.json`.
+
+As ferramentas de leitura rodam sem perguntar; as que mudam algo pedem confirmação, e as marcadas com 💰 gastam
+crédito da DeepSeek. O token vale como sessão só em `/api/*`: nenhuma página abre com ele.
+Fumaça sem gastar crédito: `npm run fumaca:mcp`.
+
 ## 🗺️ Roteiro
 
 **Fase 1**
@@ -291,6 +308,7 @@ DeepSeek (o cliente fica isolado para permitir isso depois) · ferramentas para 
 | [Plano 2: rodada e acervo](docs/superpowers/plans/2026-11-29-plano-2-rodada-e-acervo.md) | entrada de itens, triagem, curador, acervo vivo |
 | [Plano 3: tela do acervo](docs/superpowers/plans/2026-11-29-plano-3-tela-do-acervo.md) | grafo das ideias, relatório da manhã, contexto do dono |
 | [Plano 4: produção](docs/superpowers/plans/2026-11-29-plano-4-producao.md) | imagem, compose com tetos, deploy e agendamento |
+| [Plano 6: MCP de operação](docs/superpowers/plans/2026-11-29-plano-6-mcp.md) | token de operador, rotas JSON e as ferramentas do Claude |
 | [Roteiro de implementação](docs/superpowers/roteiro.md) | ordem dos planos, portões e status (`bash docs/superpowers/status.sh`) |
 | [Produção](docs/producao.md) | subir no servidor, proxy reverso, atualizar e backup |
 | [Agendamento](docs/agendamento.md) | contrato para o sistema de fora: itens, rodada diária e relatório |
