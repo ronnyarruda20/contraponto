@@ -103,7 +103,8 @@ export function criarApp(dep: {
   app.get('/api/rodadas/ultima', async (c) => {
     const r = await rodadas.ultima();
     // `ranking`: as 3 primeiras do último ranking pronto, para o relatório da manhã (null se nunca houve).
-    return r ? c.json({ ...r, ranking: await topRanking(sql) }) : c.json({ erro: 'nenhuma rodada ainda' }, 404);
+    // Se a consulta do ranking falhar, a rota do sistema de fora segue respondendo, com `ranking: null`.
+    return r ? c.json({ ...r, ranking: await topRanking(sql).catch(() => null) }) : c.json({ erro: 'nenhuma rodada ainda' }, 404);
   });
 
   app.use('*', exigir);

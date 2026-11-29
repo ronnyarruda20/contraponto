@@ -20,6 +20,12 @@ export type EstadoRanking = {
   origem: OrigemRanking | null;
   gerando: boolean;
   pendente: boolean;
+  /** Duas falhas seguidas: não gera sozinho (pedido da fila não reabre) até um pedido da rodada ou do dono. */
+  parado: boolean;
+  /** A falha mais recente, só se for mais nova que o último ranking pronto. */
+  ultimaFalha: { em: string; motivo: string } | null;
+  /** O custo do último ranking pronto. */
+  custoUsd: number | null;
   criterios: { chave: string; nome: string; peso: number }[];
   ideias: {
     posicao: number; variacao: number | null; ideiaId: number; titulo: string; estado: string; pontos: number | null;
@@ -40,6 +46,8 @@ export const MOTIVO_RANKING = {
   fila: 'análise da fila em andamento',
   intervalo: 'esperando o intervalo da fila',
   parado: 'parado depois de 2 falhas seguidas: pedido da fila não reabre (só o da rodada ou o manual)',
+  levado: 'outro processo levou o pedido',
+  mudou: 'o pedido mudou para um da fila: avalio de novo na próxima volta',
 } as const;
 
 const num = (v: unknown) => (v == null ? null : Number(v));
@@ -58,11 +66,21 @@ export async function pedirRanking(sql: Sql, origem: OrigemRanking): Promise<voi
 
 /** O último ranking pronto, com a variação de posição desde o pronto anterior. */
 export async function lerEstadoRanking(sql: Sql): Promise<EstadoRanking> {
-  const [ult, ant] = await sql`SELECT id, origem, concluido_em FROM ranking WHERE estado = 'pronto' ORDER BY id DESC LIMIT 2`;
+  const [ult, ant] = await sql`SELECT id, origem, concluido_em, custo_usd FROM ranking WHERE estado = 'pronto' ORDER BY id DESC LIMIT 2`;
   const [l] = await sql`
     SELECT EXISTS (SELECT 1 FROM ranking WHERE estado = 'gerando') gerando,
            coalesce((SELECT valor FROM ajuste WHERE chave = 'ranking_pendente'), '') pendente`;
-  const comum = { gerando: Boolean(l.gerando), pendente: l.pendente !== '', criterios: CRITERIOS.map(({ chave, nome, peso }) => ({ chave, nome, peso })) };
+  const [falha] = await sql`
+    SELECT coalesce(concluido_em, criado_em) em, coalesce(motivo, '') motivo FROM ranking
+    WHERE estado = 'falhou' AND id > ${ult ? ult.id : 0} ORDER BY id DESC LIMIT 1`;
+  const comum = {
+    gerando: Boolean(l.gerando), pendente: l.pendente !== '',
+    // Pedido da rodada ou do dono esperando reabre: aí não está parado.
+    parado: l.pendente !== 'rodada' && l.pendente !== 'manual' && (await duasFalhasSeguidas(sql)),
+    ultimaFalha: falha ? { em: iso(falha.em)!, motivo: falha.motivo as string } : null,
+    custoUsd: ult ? num(ult.custo_usd) : null,
+    criterios: CRITERIOS.map(({ chave, nome, peso }) => ({ chave, nome, peso })),
+  };
   if (!ult) return { estado: 'vazio', geradoEm: null, origem: null, ...comum, ideias: [] };
   const linhas = await sql`
     SELECT ri.ideia_id, ri.posicao, ri.pontos, ri.criterios, ri.por_membro, i.titulo, i.estado
@@ -95,10 +113,18 @@ export async function topRanking(sql: Sql, n = 3): Promise<{ geradoEm: string; t
 }
 
 /** Últimas conclusões (pronto ou falhou), sem contar as de reinício, que têm regra própria no `recuperar`. */
-const ultimasConclusoes = (tx: Sql, n: number, antesDe: number | null = null) => tx`
-  SELECT estado FROM ranking
-  WHERE estado IN ('pronto', 'falhou') AND motivo IS DISTINCT FROM ${REINICIO} ${antesDe == null ? tx`` : tx`AND id < ${antesDe}`}
-  ORDER BY id DESC LIMIT ${n}`;
+function ultimasConclusoes(tx: Sql, n: number, antesDe: number | null = null) {
+  return tx`
+    SELECT estado FROM ranking
+    WHERE estado IN ('pronto', 'falhou') AND motivo IS DISTINCT FROM ${REINICIO} ${antesDe == null ? tx`` : tx`AND id < ${antesDe}`}
+    ORDER BY id DESC LIMIT ${n}`;
+}
+
+/** As duas últimas conclusões (fora as de reinício) falharam: a proteção de gasto está valendo. */
+async function duasFalhasSeguidas(tx: Sql): Promise<boolean> {
+  const ultimas = await ultimasConclusoes(tx, 2);
+  return ultimas.length === 2 && ultimas.every((u) => u.estado === 'falhou');
+}
 
 type Reivindicado = { id: number; origem: OrigemRanking };
 
@@ -109,10 +135,13 @@ export function criarRanking(dep: {
   agora?: () => Date;
   /** Pedido da fila espera este tanto (minutos) desde o último ranking pronto. */
   intervaloMinFila?: number;
+  /** Sorteio do sufixo dos marcadores (para os testes). */
+  sortearSufixo?: () => string;
 }) {
   const { sql, cliente, modelos } = dep;
   const agora = dep.agora ?? (() => new Date());
   const intervaloMinFila = dep.intervaloMinFila ?? 60;
+  const sortear = dep.sortearSufixo ?? novoSufixo;
   let trabalho: Promise<void> | null = null;
   let decidindo = false;
   /** Último ranking que esta instância reivindicou: se ficar "gerando" sem trabalho em memória, está preso. */
@@ -136,8 +165,7 @@ export function criarRanking(dep: {
     const origem = l.pendente as OrigemRanking;
     if (origem === 'fila') {
       // Proteção de gasto: duas falhas seguidas só reabrem por pedido da rodada ou do dono, nunca pelo automático da fila.
-      const ultimas = await ultimasConclusoes(sql, 2);
-      if (ultimas.length === 2 && ultimas.every((u) => u.estado === 'falhou')) return { motivo: MOTIVO_RANKING.parado };
+      if (await duasFalhasSeguidas(sql)) return { motivo: MOTIVO_RANKING.parado };
       if (l.ultimo_pronto && agora().getTime() < new Date(l.ultimo_pronto).getTime() + intervaloMinFila * 60_000) return { motivo: MOTIVO_RANKING.intervalo };
     }
     return { origem };
@@ -147,7 +175,7 @@ export function criarRanking(dep: {
     const ideias = await ideiasAbertas(sql, MAX_IDEIAS_RANKING);
     if (!ideias.length) return concluir(r, [], 0);
     const { contextoDono } = await lerAjustesRodada(sql);
-    const sufixo = escolherSufixo([descreverAcervo(ideias), contextoDono], novoSufixo());
+    const sufixo = escolherSufixo([descreverAcervo(ideias), contextoDono], sortear(), sortear);
     const ids = new Set(ideias.map((i) => i.id));
     const membros = membrosRodada(modelos.rapido);
     // allSettled: se um membro cair com erro da API, o gasto dos outros, que ainda estavam no ar, é somado antes de decidir.
@@ -202,7 +230,8 @@ export function criarRanking(dep: {
       if (!f) return;
       const [anterior] = await ultimasConclusoes(tx as unknown as Sql, 1, r.id);
       if (anterior?.estado === 'falhou') {
-        console.error(`Ranking: duas falhas seguidas, sem nova tentativa automática (${motivo})`);
+        // Só aqui, quando entra em "parado": o tick que depois responde "parado" não registra nada.
+        console.error(`ranking do acervo parado depois de 2 falhas seguidas: pedido da fila não reabre, só o da rodada ou o manual (última: ${motivo})`);
         return;
       }
       await pedirRanking(tx as unknown as Sql, r.origem);
@@ -232,24 +261,31 @@ export function criarRanking(dep: {
     decidindo = true;
     try {
       // Ranking desta instância que ficou "gerando" sem trabalho (nem a falha conseguiu ser gravada): encerra, sem nova tentativa.
+      // Só esquece o id depois que o UPDATE deu certo: se ele falhar, o próximo tick tenta de novo.
       if (ultimoMeu != null) {
-        const preso = ultimoMeu;
+        await sql`UPDATE ranking SET estado = 'falhou', motivo = ${PRESO}, concluido_em = ${agora()} WHERE id = ${ultimoMeu} AND estado = 'gerando'`;
         ultimoMeu = null;
-        await sql`UPDATE ranking SET estado = 'falhou', motivo = ${PRESO}, concluido_em = ${agora()} WHERE id = ${preso} AND estado = 'gerando'`;
       }
       const a = await avaliar();
       if ('motivo' in a) return a.motivo;
       // Reivindica numa transação: o pedido travado, o ranking em "gerando" e o pedido limpo. O índice único segura o segundo.
-      const r = await sql.begin(async (tx) => {
+      const r = await sql.begin(async (tx): Promise<Reivindicado | { motivo: string }> => {
         const [p] = await tx`SELECT valor FROM ajuste WHERE chave = 'ranking_pendente' FOR UPDATE`;
         const atual = (p?.valor ?? '') as OrigemRanking | '';
         // Outro processo levou o pedido, ou chegou um da fila no lugar: a próxima volta avalia de novo.
-        if (!atual || (atual !== a.origem && atual === 'fila')) return null;
+        if (!atual) return { motivo: MOTIVO_RANKING.levado };
+        if (atual !== a.origem && atual === 'fila') return { motivo: MOTIVO_RANKING.mudou };
+        // A espera pelo pedido travado pode ter deixado uma rodada ou uma análise começar: confere de novo.
+        const [o] = await tx`
+          SELECT (SELECT count(*)::int FROM rodada WHERE estado IN ${tx(EM_ANDAMENTO)}) rodadas,
+                 (SELECT count(*)::int FROM fila_analise WHERE estado = 'analisando') analisando`;
+        if (o.rodadas > 0) return { motivo: MOTIVO_RANKING.rodada };
+        if (o.analisando > 0) return { motivo: MOTIVO_RANKING.fila };
         const [l] = await tx`INSERT INTO ranking (origem, estado, criado_em) VALUES (${atual}, 'gerando', ${agora()}) RETURNING id`;
         await tx`UPDATE ajuste SET valor = '' WHERE chave = 'ranking_pendente'`;
         return { id: Number(l.id), origem: atual };
       });
-      if (!r) return MOTIVO_RANKING.nada;
+      if ('motivo' in r) return r.motivo;
       disparar(r);
       return 'iniciou';
     } catch (e) {

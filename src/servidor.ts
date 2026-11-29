@@ -68,7 +68,8 @@ setInterval(() => {
   void ranking.tick()
     .then((r) => { if (r === 'iniciou') console.log('ranking do acervo: começou a gerar'); })
     .then(() => (saindo ? undefined : fila.tick()))
-    .then((r) => { if (r === 'iniciou') console.log('fila de análise: começou uma análise'); });
+    .then((r) => { if (r === 'iniciou') console.log('fila de análise: começou uma análise'); })
+    .catch((e) => console.error('tick do ranking ou da fila:', e));
 }, 30_000).unref();
 
 process.on('SIGTERM', () => sair('SIGTERM'));
