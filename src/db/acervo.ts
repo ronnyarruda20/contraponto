@@ -52,3 +52,49 @@ export async function registrarResultadoTeste(sql: Sql, ideiaId: number, texto: 
     return true;
   });
 }
+
+export type TipoRelacao = 'apoia' | 'contradiz' | 'fundida';
+export type Grafo = {
+  ideias: { id: number; titulo: string; estado: EstadoIdeia; forca: number }[];
+  relacoes: { de: number; para: number; tipo: TipoRelacao }[];
+};
+export type IdeiaDetalhe = {
+  id: number; titulo: string; descricao: string; teste: string; estado: EstadoIdeia; forca: number; criadaEm: Date; atualizadaEm: Date;
+  eventos: { tipo: string; motivo: string; autor: 'curador' | 'dono'; criadaEm: Date; dia: string | null }[];
+  itens: { id: number; fonte: string; titulo: string; link: string | null; resumo: string }[];
+  relacoes: { id: number; titulo: string; tipo: TipoRelacao; sentido: 'saida' | 'entrada' }[];
+};
+
+export async function grafoAcervo(sql: Sql): Promise<Grafo> {
+  const ideias = await sql`SELECT id, titulo, estado, forca FROM ideia ORDER BY id`;
+  const relacoes = await sql`SELECT de, para, tipo FROM ideia_relacao ORDER BY de, para, tipo`;
+  return {
+    ideias: ideias.map((i) => ({ id: Number(i.id), titulo: i.titulo, estado: i.estado, forca: i.forca })),
+    relacoes: relacoes.map((r) => ({ de: Number(r.de), para: Number(r.para), tipo: r.tipo })),
+  };
+}
+
+export async function lerIdeia(sql: Sql, id: number): Promise<IdeiaDetalhe | null> {
+  const [i] = await sql`SELECT id, titulo, descricao, teste, estado, forca, criada_em, atualizada_em FROM ideia WHERE id = ${id}`;
+  if (!i) return null;
+  const eventos = await sql`
+    SELECT e.tipo, e.motivo, e.autor, e.criada_em, r.dia::text AS dia
+    FROM ideia_evento e LEFT JOIN rodada r ON r.id = e.rodada_id
+    WHERE e.ideia_id = ${id} ORDER BY e.id`;
+  const itens = await sql`
+    SELECT x.id, x.fonte, x.titulo, x.link, x.resumo
+    FROM ideia_item ii JOIN item_externo x ON x.id = ii.item_externo_id
+    WHERE ii.ideia_id = ${id} ORDER BY x.id`;
+  const relacoes = await sql`
+    SELECT r.para AS outra, o.titulo, r.tipo, 'saida' AS sentido FROM ideia_relacao r JOIN ideia o ON o.id = r.para WHERE r.de = ${id}
+    UNION ALL
+    SELECT r.de, o.titulo, r.tipo, 'entrada' FROM ideia_relacao r JOIN ideia o ON o.id = r.de WHERE r.para = ${id}
+    ORDER BY 3, 1`;
+  return {
+    id: Number(i.id), titulo: i.titulo, descricao: i.descricao, teste: i.teste, estado: i.estado, forca: i.forca,
+    criadaEm: i.criada_em, atualizadaEm: i.atualizada_em,
+    eventos: eventos.map((e) => ({ tipo: e.tipo, motivo: e.motivo, autor: e.autor, criadaEm: e.criada_em, dia: e.dia ?? null })),
+    itens: itens.map((x) => ({ id: Number(x.id), fonte: x.fonte, titulo: x.titulo, link: x.link ?? null, resumo: x.resumo })),
+    relacoes: relacoes.map((r) => ({ id: Number(r.outra), titulo: r.titulo, tipo: r.tipo, sentido: r.sentido })),
+  };
+}
