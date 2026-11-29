@@ -60,10 +60,11 @@ describe('rotas', () => {
     expect(r.headers.get('content-type')).toMatch(/text\/event-stream/);
     const leitor = r.body!.getReader();
     let texto = '';
-    while (!texto.includes('oi sala')) texto += new TextDecoder().decode((await leitor.read()).value);
+    while (!texto.includes('event: estado')) texto += new TextDecoder().decode((await leitor.read()).value);
     await leitor.cancel();
     expect(texto).toContain('event: estado');
     expect(texto).toContain('event: fala');
+    expect(texto.indexOf('event: estado')).toBeGreaterThan(texto.indexOf('event: fala'));
   });
 
   it('sem sessão a API dá 401', async () => {

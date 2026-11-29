@@ -61,7 +61,7 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
     }
     const m = s.membros.find((x) => x.id === passo.membroId)!;
     emitir(id, { tipo: 'pensando', salaMembroId: m.id, nome: m.nome });
-    const fio = falas.filter((f) => f.estado === 'ok' || f.estado === 'cortada').map((f) => ({ autor: f.autorNome, texto: f.texto }));
+    const fio = falas.filter((f) => f.estado === 'ok' || f.estado === 'cortada').map((f) => ({ autor: f.autorTipo === 'dono' ? 'Dono da sala' : f.autorNome, texto: f.texto }));
     const sufixo = escolherSufixo([...s.assuntos.flatMap((a) => [a.titulo, a.texto]), ...fio.map((f) => f.texto)], s.sufixo);
     const base = { salaId: id, autorTipo: 'membro' as const, salaMembroId: m.id, extra: passo.extra, rodada: passo.rodada, modelo: m.modelo };
     let fala: FalaRegistro;
@@ -132,8 +132,16 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
       emitir(id, { tipo: 'fala', fala });
       return fala;
     },
-    async pular(id: number, salaMembroId: number) {
-      const fala = await repo.gravarFala(sql, { salaId: id, autorTipo: 'membro', salaMembroId, texto: '', estado: 'pulada', motivo: 'pulado pelo dono' });
+    /** Só pula se a sala está pausada e a última fala é um `falhou` deste membro; a pulada herda `extra` e `rodada`. */
+    async pular(id: number, salaMembroId: number): Promise<void> {
+      const s = await repo.lerSala(sql, id);
+      if (!s || s.estado !== 'pausada') return;
+      const ultima = (await repo.listarFalas(sql, id)).at(-1);
+      if (!ultima || ultima.estado !== 'falhou' || ultima.salaMembroId !== salaMembroId) return;
+      const fala = await repo.gravarFala(sql, {
+        salaId: id, autorTipo: 'membro', salaMembroId, texto: '', estado: 'pulada', motivo: 'pulado pelo dono',
+        extra: ultima.extra, rodada: ultima.rodada,
+      });
       emitir(id, { tipo: 'fala', fala });
     },
     async maisUmaRodada(id: number) {

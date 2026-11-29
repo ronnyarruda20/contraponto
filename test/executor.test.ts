@@ -80,6 +80,46 @@ describe('executor', () => {
     expect(estados).toEqual(['Um:falhou', 'Um:pulada', 'Dois:ok']);
   });
 
+  it('pular depois de @Nome que falhou: não gasta turno regular e encerra o chamado', async () => {
+    const id = await novaSala(1, ['Um', 'Dois', 'Três']);
+    const cli = clienteFalso((_p, n) => (n === 1 ? new ErroDeepSeek('sem_saldo', '402', false) : { texto: `resposta independente ${n} ${'y'.repeat(n * 3)}`, uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    const tres = (await repo.lerSala(sql, id))!.membros[2].id;
+    await ex.mensagemDoDono(id, '@Três comece você');
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    await ex.pular(id, tres);
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const falas = (await repo.listarFalas(sql, id)).map((f) => `${f.autorNome}:${f.estado}:${f.extra ? 'extra' : 'reg'}`);
+    expect(falas).toEqual(['Você:ok:reg', 'Três:falhou:extra', 'Três:pulada:extra', 'Um:ok:reg', 'Dois:ok:reg', 'Três:ok:reg']);
+  });
+
+  it('pular só vale para um falhou do mesmo membro com a sala pausada', async () => {
+    const id = await novaSala(1);
+    const cli = clienteFalso((_p, n) => ({ texto: `fala ${n} ${'k'.repeat(n * 4)}`, uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    const [um, dois] = (await repo.lerSala(sql, id))!.membros.map((m) => m.id);
+    await ex.pular(id, um); // sem falas
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const antes = await repo.listarFalas(sql, id);
+    await ex.pular(id, dois); // última fala não é falhou
+    expect(await repo.listarFalas(sql, id)).toHaveLength(antes.length);
+  });
+
+  it('o dono aparece como "Dono da sala" no prompt dos membros, não como "Você"', async () => {
+    const id = await novaSala(1, ['Um']);
+    const cli = clienteFalso(() => ({ texto: 'resposta qualquer', uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.mensagemDoDono(id, '@Um, o que acha?');
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const prompt = cli.pedidos[0].mensagens.map((m) => m.content).join(' ');
+    expect(prompt).toContain('Dono da sala: @Um, o que acha?');
+    expect(prompt).not.toContain('Você: ');
+  });
+
   it('eco pausa a sala', async () => {
     const id = await novaSala(3);
     const cli = clienteFalso(() => ({ texto: 'o desconto precisa aparecer no primeiro boleto do cliente', uso, cortada: false }));

@@ -1,6 +1,11 @@
 import bcrypt from 'bcryptjs';
 import { stdin, stdout } from 'node:process';
 
+if (!stdin.isTTY) {
+  console.error('Rode em um terminal interativo (PowerShell ou o terminal do VS Code).');
+  process.exit(1);
+}
+
 stdout.write('Senha do Contraponto (não aparece na tela): ');
 stdin.setRawMode(true);
 stdin.resume();
