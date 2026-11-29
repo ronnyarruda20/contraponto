@@ -3,6 +3,7 @@ import { lerConfig } from './config.js';
 import { conectar } from './db/conexao.js';
 import { migrar } from './db/migrar.js';
 import { lerAjustes, pausarRodando } from './db/repositorio.js';
+import { falharGerando } from './db/sintese.js';
 import { criarCliente } from './deepseek/cliente.js';
 import { criarRodadas } from './rodada/rodada.js';
 import { criarExecutor } from './sala/executor.js';
@@ -14,6 +15,8 @@ const aplicadas = await migrar(sql);
 if (aplicadas.length) console.log('migrações aplicadas:', aplicadas.join(', '));
 const voltaram = await pausarRodando(sql);
 if (voltaram) console.log(`${voltaram} sala(s) voltaram como pausadas`);
+const sinteses = await falharGerando(sql);
+if (sinteses) console.log(`${sinteses} síntese(s) marcadas como falhou (o app reiniciou)`);
 
 let maxParalelo = (await lerAjustes(sql)).maxParalelo;
 setInterval(async () => { maxParalelo = (await lerAjustes(sql).catch(() => ({ maxParalelo }))).maxParalelo; }, 30_000).unref();

@@ -11,7 +11,7 @@ export type SalaCompleta = {
   id: number; titulo: string; rodadas: number; estado: EstadoSala; motivoPausa: string | null; sufixo: string;
   membros: MembroSala[]; assuntos: Assunto[];
 };
-export type ResumoSala = { id: number; titulo: string; estado: EstadoSala; falas: number; custoUsd: number | null; criadaEm: Date };
+export type ResumoSala = { id: number; titulo: string; estado: EstadoSala; falas: number; custoUsd: number | null; comSintese: boolean; criadaEm: Date };
 export type FalaRegistro = FalaTurno & {
   id: number; salaId: number; autorNome: string; motivo: string | null; rodada: number | null;
   uso: Uso; custoUsd: number | null; modelo: string | null; criadaEm: Date;
@@ -74,12 +74,22 @@ export async function lerSala(sql: Sql, id: number): Promise<SalaCompleta | null
   };
 }
 
+/** Gasto da sala = falas + todas as versões da síntese (relator e placar); nada com preço → null. */
 export async function listarSalas(sql: Sql): Promise<ResumoSala[]> {
   const linhas = await sql`
-    SELECT s.id, s.titulo, s.estado, s.criada_em, count(f.id)::int falas, sum(f.custo_usd) custo
-    FROM sala s LEFT JOIN fala f ON f.sala_id = s.id
-    GROUP BY s.id ORDER BY s.criada_em DESC`;
-  return linhas.map((l) => ({ id: Number(l.id), titulo: l.titulo, estado: l.estado, falas: l.falas, custoUsd: num(l.custo), criadaEm: l.criada_em }));
+    SELECT s.id, s.titulo, s.estado, s.criada_em,
+      (SELECT count(*)::int FROM fala f WHERE f.sala_id = s.id) falas,
+      (SELECT sum(f.custo_usd) FROM fala f WHERE f.sala_id = s.id) custo_falas,
+      (SELECT sum(x.custo_usd) FROM sala_sintese x WHERE x.sala_id = s.id) custo_sintese,
+      EXISTS (SELECT 1 FROM sala_sintese x WHERE x.sala_id = s.id AND x.estado = 'pronta') com_sintese
+    FROM sala s ORDER BY s.criada_em DESC`;
+  return linhas.map((l) => {
+    const partes = [l.custo_falas, l.custo_sintese].filter((v) => v != null).map(Number);
+    return {
+      id: Number(l.id), titulo: l.titulo, estado: l.estado, falas: l.falas,
+      custoUsd: partes.length ? partes.reduce((a, b) => a + b, 0) : null, comSintese: l.com_sintese, criadaEm: l.criada_em,
+    };
+  });
 }
 
 const SELECT_FALA = (sql: Sql) => sql`
