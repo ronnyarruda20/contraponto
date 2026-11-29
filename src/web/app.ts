@@ -4,7 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
-import { grafoAcervo, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
+import { grafoAcervo, lerAjustesRodada, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
@@ -13,7 +13,7 @@ import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
 import { criarAuth } from './auth.js';
 import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
-import { paginaAcervo } from './paginasAcervo.js';
+import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
 import { exigirToken } from './token.js';
 
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
@@ -63,6 +63,26 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
   });
 
   app.use('*', exigir);
+
+  const MAX_CONTEXTO = 20_000;
+  const inteiro = (v: unknown, min: number, max: number, atual: number) => {
+    const n = Math.round(Number(v));
+    return v === '' || v == null || !Number.isFinite(n) ? atual : Math.min(max, Math.max(min, n));
+  };
+
+  app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1')));
+
+  app.post('/ajustes', async (c) => {
+    const f = await c.req.parseBody();
+    const contexto = String(f.contexto_dono ?? '').trim();
+    if (contexto.length > MAX_CONTEXTO) return c.text(`O contexto passa de ${MAX_CONTEXTO} caracteres.`, 413);
+    const atuais = await lerAjustesRodada(sql);
+    await repo.gravarTexto(sql, 'contexto_dono', contexto);
+    await repo.gravarTexto(sql, 'max_itens_rodada', String(inteiro(f.max_itens_rodada, 1, 40, atuais.maxItensRodada)));
+    await repo.gravarTexto(sql, 'max_ideias_debate', String(inteiro(f.max_ideias_debate, 1, 8, atuais.maxIdeiasDebate)));
+    await repo.gravarTexto(sql, 'rodadas_diaria', String(inteiro(f.rodadas_diaria, 1, 6, atuais.rodadasDiaria)));
+    return c.redirect('/ajustes?salvo=1', 303);
+  });
 
   app.get('/acervo', (c) => c.html(paginaAcervo()));
   app.get('/api/acervo', async (c) => c.json(await grafoAcervo(sql)));

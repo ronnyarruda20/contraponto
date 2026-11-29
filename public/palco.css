@@ -112,3 +112,6 @@ legend { font-weight: 500; margin-bottom: 6px; }
   #grafo { height: 60vh; min-height: 360px; }
   .notas { display: block; overflow-x: auto; }
 }
+.ajustes { max-width: 760px; margin: 0 auto; padding: 0 24px 60px; }
+.ajustes h2 { margin: 0; font-weight: 500; }
+.ok { color: #3EE68B; margin: 0; }

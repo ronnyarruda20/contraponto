@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { lerAjustesRodada } from '../src/db/acervo.js';
 import type { Sql } from '../src/db/conexao.js';
 import * as repo from '../src/db/repositorio.js';
 import { membrosRodada } from '../src/rodada/rodada.js';
@@ -95,5 +96,29 @@ describe('tela do acervo', () => {
     expect((await t.app.request('/api/ideias/999999', t.comSessao())).status).toBe(404);
     expect((await t.app.request('/api/ideias/abc', t.comSessao())).status).toBe(404);
     expect((await t.app.request('/api/ideias/-1', t.comSessao())).status).toBe(404);
+  });
+});
+
+describe('ajustes', () => {
+  it('grava contexto aparado e números no intervalo; vazio mantém o valor atual', async () => {
+    const f = new URLSearchParams({ contexto_dono: '  Sou dev <Java>, não sugerir curso.  ', max_itens_rodada: '99', max_ideias_debate: '0', rodadas_diaria: '' });
+    const r = await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: f }));
+    expect(r.status).toBe(303);
+    expect(r.headers.get('location')).toBe('/ajustes?salvo=1');
+    expect(await lerAjustesRodada(sql)).toEqual({ contextoDono: 'Sou dev <Java>, não sugerir curso.', maxItensRodada: 40, maxIdeiasDebate: 1, rodadasDiaria: 2 });
+  });
+
+  it('a página mostra o contexto escapado e o aviso de salvo', async () => {
+    const p = await pagina('/ajustes?salvo=1');
+    expect(p).toContain('Sou dev &lt;Java&gt;, não sugerir curso.');
+    expect(p).toContain('Salvo.');
+    expect(p).toContain('value="40"');
+  });
+
+  it('recusa contexto gigante e POST sem sessão', async () => {
+    const grande = new URLSearchParams({ contexto_dono: 'x'.repeat(20_001), max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2' });
+    expect((await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: grande }))).status).toBe(413);
+    expect((await t.app.request('/ajustes', { method: 'POST', body: new URLSearchParams({ contexto_dono: 'x' }) })).status).toBe(401);
+    expect((await lerAjustesRodada(sql)).contextoDono).toBe('Sou dev <Java>, não sugerir curso.');
   });
 });
