@@ -58,6 +58,8 @@ export function criarFila(dep: {
   const agora = dep.agora ?? (() => new Date());
   let trabalho: Promise<void> | null = null;
   let decidindo = false;
+  /** Último item que esta instância reivindicou: se ficar "analisando" sem trabalho em memória, está preso. */
+  let ultimoMeu: number | null = null;
 
   /** O que impede começar agora, na ordem do contrato; `null` quando pode começar. */
   async function avaliar() {
@@ -132,7 +134,8 @@ export function criarFila(dep: {
     const textosFim = [textoItens, textoAcervo, descreverCandidatas([candidata]), ...boas.map((x) => x.texto)];
     const sufNotas = escolherSufixo(textosFim, novoSufixo());
     const chaves = new Set([item.chave]);
-    const porMembro = await Promise.all(
+    // allSettled: se uma nota cair com erro da API, as outras ainda no ar somam o gasto antes de o erro subir.
+    const resultados = await Promise.allSettled(
       membros.map(async (m) => {
         try {
           const r = await chamarJSON(
@@ -149,6 +152,9 @@ export function criarFila(dep: {
         }
       }),
     );
+    const caiu = resultados.find((r) => r.status === 'rejected');
+    if (caiu) throw (caiu as PromiseRejectedResult).reason;
+    const porMembro = resultados.map((r) => (r as PromiseFulfilledResult<{ membro: string; valor: ReturnType<typeof lerNotas> | null }>).value);
     const notas: NotaMembro[] = porMembro.flatMap((n) => (n.valor ?? []).filter((x) => x.chave === item.chave).map((x) => ({ ...x, membro: n.membro })));
     const validas = notas.map((n) => n.nota).filter((n): n is number => n != null);
     const notaMedia = validas.length ? Math.round((validas.reduce((a, b) => a + b, 0) / validas.length) * 10) / 10 : null;
@@ -229,6 +235,26 @@ export function criarFila(dep: {
         if (trabalho === p) trabalho = null;
       });
     trabalho = p;
+    ultimoMeu = item.id;
+  }
+
+  /**
+   * A regra do `recuperar` para itens "analisando" que ninguém mais vai terminar: volta para a fila se
+   * `tentativas < 2`, senão falha. O gasto da sala desse item fica somado em `custo_usd`.
+   */
+  async function devolverPresos(tx: Sql, motivo: string, soId: number | null = null) {
+    const filtro = soId == null ? tx`` : tx`AND id = ${soId}`;
+    const custoSala = tx`(SELECT sum(c) FROM (
+        SELECT custo_usd c FROM fala WHERE sala_id = f.sala_id UNION ALL SELECT custo_usd FROM sala_sintese WHERE sala_id = f.sala_id) x)`;
+    const novoCusto = tx`CASE WHEN f.custo_usd IS NULL AND ${custoSala} IS NULL THEN NULL ELSE coalesce(f.custo_usd, 0) + coalesce(${custoSala}, 0) END`;
+    const voltaram = await tx`
+      UPDATE fila_analise f SET estado = 'aguardando', custo_usd = ${novoCusto}
+      WHERE estado = 'analisando' AND tentativas < ${MAX_TENTATIVAS} ${filtro} RETURNING id`;
+    const falharam = await tx`
+      UPDATE fila_analise f SET estado = 'falhou', motivo = ${motivo}, custo_usd = ${novoCusto}, concluida_em = now()
+      WHERE estado = 'analisando' ${filtro} RETURNING id`;
+    if (falharam.length) await desligarSeFalhou(tx, motivo);
+    return voltaram.length + falharam.length;
   }
 
   async function tick(): Promise<string> {
@@ -236,12 +262,19 @@ export function criarFila(dep: {
     if (trabalho) return MOTIVO.analisando;
     decidindo = true;
     try {
+      // Item desta instância que ficou "analisando" sem trabalho (nem a falha conseguiu ser gravada).
+      // Só o desta instância: o de outro processo é dele, e o de antes da subida é do `recuperar`.
+      if (ultimoMeu != null) {
+        const preso = ultimoMeu;
+        ultimoMeu = null;
+        await sql.begin((tx) => devolverPresos(tx as unknown as Sql, 'a análise parou sem conseguir gravar o resultado', preso));
+      }
       const { motivos } = await avaliar();
       const motivo = motivos.find((m) => m != null);
       if (motivo) return motivo;
       // Reivindica numa instrução só: o mais antigo aguardando vira analisando. O índice único segura a segunda.
       const [l] = await sql`
-        UPDATE fila_analise SET estado = 'analisando', iniciada_em = ${agora()}, tentativas = tentativas + 1
+        UPDATE fila_analise SET estado = 'analisando', iniciada_em = ${agora()}, tentativas = tentativas + 1, sala_id = NULL
         WHERE id = (SELECT id FROM fila_analise WHERE estado = 'aguardando' ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
           AND NOT EXISTS (SELECT 1 FROM fila_analise WHERE estado = 'analisando')
         RETURNING id, rodada_id, chave, titulo, descricao, itens, custo_usd`;
@@ -265,28 +298,16 @@ export function criarFila(dep: {
 
     /** Na subida do app: o que ficou analisando volta para a fila (uma vez) ou falha. O gasto da sala interrompida fica no item. */
     async recuperar(): Promise<number> {
-      return sql.begin(async (tx) => {
-        const custoSala = tx`(SELECT sum(c) FROM (
-            SELECT custo_usd c FROM fala WHERE sala_id = f.sala_id UNION ALL SELECT custo_usd FROM sala_sintese WHERE sala_id = f.sala_id) x)`;
-        const novoCusto = tx`CASE WHEN f.custo_usd IS NULL AND ${custoSala} IS NULL THEN NULL ELSE coalesce(f.custo_usd, 0) + coalesce(${custoSala}, 0) END`;
-        const voltaram = await tx`
-          UPDATE fila_analise f SET estado = 'aguardando', custo_usd = ${novoCusto}
-          WHERE estado = 'analisando' AND tentativas < ${MAX_TENTATIVAS} RETURNING id`;
-        const motivo = 'o app reiniciou no meio da análise';
-        const falharam = await tx`
-          UPDATE fila_analise f SET estado = 'falhou', motivo = ${motivo}, custo_usd = ${novoCusto}, concluida_em = now()
-          WHERE estado = 'analisando' RETURNING id`;
-        if (falharam.length) await desligarSeFalhou(tx as unknown as Sql, motivo);
-        return voltaram.length + falharam.length;
-      });
+      return sql.begin((tx) => devolverPresos(tx as unknown as Sql, 'o app reiniciou no meio da análise')) as Promise<number>;
     },
 
     async estado(): Promise<EstadoFila> {
       const { aj, gastoHoje, proxima, motivos } = await avaliar();
       // "Já analisando" e o intervalo não são parada: a tela mostra a análise atual e `proximaEm`.
-      const [desligada, , rodada, , teto, ...resto] = motivos;
-      const motivoParada = [desligada, rodada, teto, ...resto].find((m) => m != null) ?? null;
       const [atual] = await sql`SELECT id, titulo, sala_id, iniciada_em FROM fila_analise WHERE estado = 'analisando' LIMIT 1`;
+      // Com análise em andamento, só a fila desligada é parada; o resto vale para a próxima e a tela já mostra a atual.
+      const [desligada, , rodada, , teto, ...resto] = motivos;
+      const motivoParada = (atual ? desligada : [desligada, rodada, teto, ...resto].find((m) => m != null)) ?? null;
       const [{ total }] = await sql`SELECT count(*)::int total FROM fila_analise WHERE estado = 'aguardando'`;
       const espera = await sql`SELECT id, titulo FROM fila_analise WHERE estado = 'aguardando' ORDER BY id LIMIT 10`;
       const recentes = await sql`

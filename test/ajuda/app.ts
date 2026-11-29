@@ -12,7 +12,7 @@ export const TOKEN_OPERADOR = 'o'.repeat(40);
 
 export async function appDeTeste(
   sql: Sql,
-  op: { cfg?: Partial<Config>; deepseekEmUso?: () => number; cliente?: ReturnType<typeof clienteRodada> } = {},
+  op: { cfg?: Partial<Config>; deepseekEmUso?: () => number; cliente?: ReturnType<typeof clienteRodada>; agora?: () => Date } = {},
 ) {
   const cfg: Config = {
     databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32),
@@ -22,7 +22,7 @@ export async function appDeTeste(
   const cli = op.cliente ?? clienteRodada();
   const executor = criarExecutor({ sql, cliente: cli, modeloRelator: 'deepseek-v4-pro' });
   const rodadas = criarRodadas({ sql, cliente: cli, executor, modelos: { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' } });
-  const fila = criarFila({ sql, cliente: cli, executor, modelos: { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' } });
+  const fila = criarFila({ sql, cliente: cli, executor, modelos: { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' }, ...(op.agora ? { agora: op.agora } : {}) });
   const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: op.deepseekEmUso, fila });
   const r = await app.request('/entrar', { method: 'POST', body: new URLSearchParams({ senha: 'certa' }) });
   const cookie = r.headers.get('set-cookie')!.split(';')[0];

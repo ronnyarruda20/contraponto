@@ -29,6 +29,8 @@ export function clienteRodada(
     relator?: () => unknown;
     /** Resposta da nota de um membro (padrão: NOTAS, ou 7). */
     nota?: (membro: string) => unknown;
+    /** Resposta da nota da etapa 4 do brainstorm, por membro (padrão: 7 para cada debate). Pode lançar ou demorar. */
+    notaBrainstorm?: (membro: string, user: string) => unknown;
     /** Segura cada fala da sala até a promessa resolver (para o limite de tempo do consultar_sala). */
     segurarFala?: () => Promise<void>;
   } = {},
@@ -65,6 +67,7 @@ export function clienteRodada(
       }
       if (sys.startsWith('Brainstorm, etapa 4')) {
         chamadas.notas++;
+        if (op.notaBrainstorm) return json(await op.notaBrainstorm(membro, user));
         return json({ notas: [...user.matchAll(/^Debate de \[(\w+)\]:/gm)].map((m) => ({ ideia: m[1], nota: 7, motivo: 'vale o teste' })) });
       }
       if (sys.startsWith('Você é o curador')) {

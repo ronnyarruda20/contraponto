@@ -85,7 +85,11 @@ export async function lerAjustesFila(sql: Sql): Promise<AjustesFila> {
   };
 }
 
-/** Formulário da página: a caixa marcada liga; intervalo e teto presos no intervalo (vazio ou ilegível mantém o atual). */
+/**
+ * Formulário da página: intervalo e teto presos no intervalo (vazio ou ilegível mantém o atual). A caixa só liga ou
+ * desliga quando o dono a mudou: `fila_ligada_antes` traz o estado de quando a página foi montada. Salvar sem mexer na
+ * caixa mantém o banco, para uma página antiga não religar a fila que se desligou sozinha enquanto ela estava aberta.
+ */
 export function prenderFila(f: Record<string, unknown>, atual: AjustesFila): { ligada: boolean; intervaloMin: number; tetoUsdDia: number } {
   const prenderUm = (chave: keyof typeof REGRAS_FILA, v: unknown, a: number) => {
     const r = REGRAS_FILA[chave];
@@ -93,8 +97,10 @@ export function prenderFila(f: Record<string, unknown>, atual: AjustesFila): { l
     const n = r.inteiro ? Math.round(Number(bruto)) : Math.round(Number(bruto) * 100) / 100;
     return bruto === '' || bruto == null || !Number.isFinite(n) ? a : Math.min(r.max, Math.max(r.min, n));
   };
+  const marcada = f.fila_ligada === '1';
+  const antes = f.fila_ligada_antes === '1' ? true : f.fila_ligada_antes === '0' ? false : null;
   return {
-    ligada: f.fila_ligada === '1',
+    ligada: antes !== null && marcada !== antes ? marcada : atual.ligada,
     intervaloMin: prenderUm('fila_intervalo_min', f.fila_intervalo_min, atual.intervaloMin),
     tetoUsdDia: prenderUm('fila_teto_usd_dia', f.fila_teto_usd_dia, atual.tetoUsdDia),
   };
