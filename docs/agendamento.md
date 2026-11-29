@@ -108,3 +108,32 @@ curl -s -X POST "$CONTRAPONTO/api/entrada/itens" -H "authorization: Bearer $ENTR
 curl -s -X POST "$CONTRAPONTO/api/rodadas/diaria" -H "authorization: Bearer $ENTRADA_TOKEN"
 curl -s "$CONTRAPONTO/api/rodadas/ultima" -H "authorization: Bearer $ENTRADA_TOKEN"
 ```
+
+## Mandar o estado do coletor (opcional)
+
+Para o Contraponto mostrar a saúde do coletor (tela de monitor), o sistema de fora pode mandar um retrato do estado das fontes:
+
+```bash
+curl -s -X POST "$CONTRAPONTO/api/entrada/estado" -H "authorization: Bearer $ENTRADA_TOKEN" \
+  -H "content-type: application/json" --data @estado.json
+```
+
+```json
+{
+  "origem": "coletor",
+  "total_itens": 1240,
+  "itens_24h": 87,
+  "fontes": [
+    {"fonte": "feed-exemplo", "tema": "dinheiro", "ok": true, "lidos": 25, "erro": null,
+     "lida_em": "2026-11-29T10:00:00Z", "itens_24h": 12, "itens_total": 410},
+    {"fonte": "outro-feed", "tema": "tecnologia", "ok": false, "lidos": 0, "erro": "timeout ao ler o feed",
+     "lida_em": "2026-11-29T10:00:03Z", "itens_24h": 0, "itens_total": 95}
+  ]
+}
+```
+
+- `origem` segue a regra da entrada de itens. `ok` só vale `true` se vier o booleano `true`; números ausentes, negativos ou não inteiros viram 0; `lida_em` ilegível vira nulo. Nomes de fonte, tema e erro são cortados em 100, 100 e 300 caracteres, em uma linha só. Até 500 fontes e 1 MB por envio.
+- Respostas: `200 {"fontes": N}` gravou; `400 {"erro": "..."}` fora do formato; `413 {"erro": "retrato grande demais"}`; `401` token errado; `503` entrada desligada (sem `ENTRADA_TOKEN`).
+- Cada envio é um **retrato completo** da origem: fonte que não veio sai do monitor, e o envio anterior é substituído (não há histórico). Outra origem não é tocada.
+- Cadência sugerida: depois de cada coleta, ou a cada 30 minutos. Um retrato parado há mais de 90 minutos aparece como atrasado.
+- Falha neste envio **não deve parar o coletor**: ignorar o erro e tentar de novo no próximo ciclo.

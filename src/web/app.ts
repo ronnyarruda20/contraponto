@@ -8,6 +8,7 @@ import { grafoAcervo, lerAjustesRodada, lerIdeia, registrarResultadoTeste, type 
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
+import { gravarEstado, validarEstado } from '../externo/estado.js';
 import type { Comprimento } from '../motor/prompt.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
@@ -60,6 +61,12 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     const v = validarEntrada(await c.req.json().catch(() => null));
     if ('erro' in v) return c.json({ erro: v.erro }, 400);
     return c.json(await gravarItens(sql, v.origem, v.itens));
+  });
+
+  app.post('/api/entrada/estado', bodyLimit({ maxSize: 1024 * 1024, onError: (c) => c.json({ erro: 'retrato grande demais' }, 413) }), async (c) => {
+    const v = validarEstado(await c.req.json().catch(() => null));
+    if ('erro' in v) return c.json({ erro: v.erro }, 400);
+    return c.json(await gravarEstado(sql, v));
   });
 
   app.post('/api/rodadas/diaria', async (c) => {
