@@ -69,8 +69,10 @@ function desenharRodada(m) {
     if (e === r.estado) li.setAttribute('aria-current', 'step');
     trilha.append(li);
   }
+  const titulo = r.dia === m.hoje ? 'Rodada de hoje' : 'Última rodada';
+  caixa.setAttribute('aria-label', titulo);
   caixa.replaceChildren(
-    el('h2', null, 'Rodada de hoje'),
+    el('h2', null, titulo),
     el('p', 'mono mudo', `${r.dia.split('-').reverse().join('/')} · tentativa ${r.tentativas} de 3`),
     trilha,
   );

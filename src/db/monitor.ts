@@ -1,4 +1,5 @@
 import type { Sql } from './conexao.js';
+import { diaSaoPaulo } from '../rodada/rodada.js';
 
 /** Retrato recebido há mais que isso (minutos) é tratado como atrasado. */
 export const ATRASO_MIN = 90;
@@ -16,7 +17,7 @@ export type RodadaMonitor = {
   fios: { titulo: string; estado: string; salaId: number | null }[];
 };
 export type Monitor = {
-  agora: string; coletores: ColetorMonitor[];
+  agora: string; hoje: string; coletores: ColetorMonitor[];
   entrada: { total: number; ultimas24h: number; ultimoRecebidoEm: string | null };
   rodada: RodadaMonitor | null;
 };
@@ -55,7 +56,7 @@ export async function lerMonitor(sql: Sql, agora: Date = new Date()): Promise<Mo
   });
 
   return {
-    agora: agora.toISOString(), coletores,
+    agora: agora.toISOString(), hoje: diaSaoPaulo(agora), coletores,
     entrada: { total: ent.total, ultimas24h: ent.ultimas24h, ultimoRecebidoEm: iso(ent.ultimo) },
     rodada: rod
       ? {

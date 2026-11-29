@@ -27,6 +27,11 @@ describe('lerMonitor', () => {
     expect(Number.isNaN(Date.parse(m.agora))).toBe(false);
   });
 
+  it('hoje é o dia de São Paulo do agora injetado, mesmo quando o UTC já virou', async () => {
+    expect((await lerMonitor(sql, new Date('2026-12-02T02:30:00Z'))).hoje).toBe('2026-12-01');
+    expect((await lerMonitor(sql, new Date('2026-12-02T03:30:00Z'))).hoje).toBe('2026-12-02');
+  });
+
   it('um retrato de 3 fontes: contagens, falha primeiro, temas somados e atraso', async () => {
     await gravar({
       origem: 'coletor', total_itens: 300, itens_24h: 40,
