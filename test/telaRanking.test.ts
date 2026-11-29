@@ -1,0 +1,94 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Sql } from '../src/db/conexao.js';
+import { appDeTeste } from './ajuda/app.js';
+import { bancoDeTeste } from './ajuda/banco.js';
+// @ts-expect-error módulo de navegador, sem tipos
+import { estadoDoRanking, fracaoDaNota, notaTexto, pontosTexto, primeiras, quandoGerado, setaDe } from '../public/palco/ranking.js';
+
+const base = { estado: 'pronto', geradoEm: '2026-11-30T04:33:10.000Z', origem: 'rodada', gerando: false, pendente: false, criterios: [], ideias: [] };
+
+describe('ranking: textos da tela', () => {
+  it('seta: subiu, caiu, igual e nova', () => {
+    expect(setaDe(2)).toMatchObject({ texto: '▲ 2', classe: 'subiu' });
+    expect(setaDe(-3)).toMatchObject({ texto: '▼ 3', classe: 'caiu' });
+    expect(setaDe(0)).toMatchObject({ texto: '=', classe: 'igual' });
+    expect(setaDe(null)).toMatchObject({ texto: 'nova', classe: 'nova' });
+    expect(setaDe(undefined)).toMatchObject({ classe: 'nova' });
+  });
+
+  it('pontos com uma casa, nota sem casa quando inteira, e traço para o que não tem nota', () => {
+    expect(pontosTexto(71.5)).toBe('71,5');
+    expect(pontosTexto(80)).toBe('80,0');
+    expect(pontosTexto(null)).toBe('–');
+    expect(notaTexto(8)).toBe('8');
+    expect(notaTexto(7.3)).toBe('7,3');
+    expect(notaTexto(null)).toBe('–');
+  });
+
+  it('fração da barrinha: de 0 a 1, presa nos extremos', () => {
+    expect(fracaoDaNota(7.5)).toBe(0.75);
+    expect(fracaoDaNota(null)).toBe(0);
+    expect(fracaoDaNota(14)).toBe(1);
+    expect(fracaoDaNota(-2)).toBe(0);
+  });
+
+  it('data e hora no fuso de Brasília', () => {
+    expect(quandoGerado('2026-11-30T04:33:10.000Z')).toBe('30/11 01:33');
+    expect(quandoGerado('lixo')).toBe('');
+  });
+
+  it('estado: pronto, gerando, pendente e vazio', () => {
+    expect(estadoDoRanking(null)).toBeNull();
+    expect(estadoDoRanking(base)).toBe('ranqueado em 30/11 01:33 · depois da rodada diária');
+    expect(estadoDoRanking({ ...base, gerando: true })).toBe('ranqueando agora… · ranqueado em 30/11 01:33 · depois da rodada diária');
+    expect(estadoDoRanking({ ...base, pendente: true, origem: 'outra' })).toBe('pedido feito: sai quando a rodada e a fila pararem · ranqueado em 30/11 01:33 · outra');
+    const vazio = { ...base, estado: 'vazio', geradoEm: null, origem: null };
+    expect(estadoDoRanking(vazio)).toBe('Ainda não há ranking: ele sai depois da próxima rodada diária.');
+    expect(estadoDoRanking({ ...vazio, gerando: true })).toBe('ranqueando agora…');
+  });
+
+  it('primeiras: só as que têm pontos, na ordem em que vieram', () => {
+    const ideias = [{ posicao: 1, pontos: 80 }, { posicao: 2, pontos: 70 }, { posicao: 3, pontos: null }, { posicao: 4, pontos: 60 }];
+    expect(primeiras({ ideias }, 2).map((i: { posicao: number }) => i.posicao)).toEqual([1, 2]);
+    expect(primeiras({ ideias }).map((i: { posicao: number }) => i.posicao)).toEqual([1, 2, 4]);
+    expect(primeiras(null)).toEqual([]);
+  });
+});
+
+describe('ranking: páginas', () => {
+  let sql: Sql;
+  let t: Awaited<ReturnType<typeof appDeTeste>>;
+  beforeAll(async () => { sql = await bancoDeTeste(); t = await appDeTeste(sql); });
+  afterAll(() => sql.end());
+
+  it('Acervo: a seção do ranking vem escondida, acima do grafo, com o botão de ranquear', async () => {
+    const p = await (await t.app.request('/acervo', t.comSessao())).text();
+    expect(p).toContain('<section class="vidro ranking" id="ranking" aria-label="Ranking das ideias" hidden>');
+    expect(p).toContain('<button type="button" class="botao-fantasma" id="ranquear">Ranquear agora</button>');
+    expect(p).toContain('id="ranking-lista"');
+    expect(p).toContain('/palco/ranking.css');
+    expect(p.indexOf('id="ranking"')).toBeLessThan(p.indexOf('id="grafo"'));
+    expect(p.indexOf('id="grafo"')).toBeLessThan(p.indexOf('id="painel"'));
+  });
+
+  it('Ao vivo: o quadro das cinco primeiras vem escondido, antes do painel da fila', async () => {
+    const p = await (await t.app.request('/ao-vivo', t.comSessao())).text();
+    expect(p).toContain('<aside class="vidro rk-quadro" id="ranking-top" aria-label="Ranking das ideias" hidden></aside>');
+    expect(p).toContain('<div class="lateral" id="lateral" hidden>');
+    expect(p.indexOf('id="ranking-top"')).toBeLessThan(p.indexOf('id="fila"'));
+  });
+
+  it('os arquivos são servidos; quem lê o ranking não escreve HTML de IA nem pede nada ao servidor além de ler', async () => {
+    const css = await t.app.request('/palco/ranking.css');
+    expect(css.status).toBe(200);
+    const modulo = await (await t.app.request('/palco/ranking.js')).text();
+    expect(modulo).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+    expect(modulo).not.toMatch(/method:\s*'POST'/);
+    const aoVivo = await (await t.app.request('/palco/ao-vivo.js')).text();
+    expect(aoVivo).not.toMatch(/method:\s*'POST'|ranking\/refazer/);
+    // Só a página do Acervo pede para refazer, e escreve os motivos por textContent.
+    const acervo = await (await t.app.request('/acervo.js')).text();
+    expect(acervo).toContain("fetch('/api/ranking/refazer', { method: 'POST' })");
+    expect(acervo).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+  });
+});
