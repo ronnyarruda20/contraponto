@@ -1,9 +1,11 @@
 /* Tela /ao-vivo: ocupa a janela inteira, sem rolagem, legível de longe. Usa os orbes do palco-vivo.css. */
 body.aovivo-corpo { height: 100vh; overflow: hidden; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; }
 body.aovivo-corpo .topo { padding: 14px 28px; }
-.aovivo { min-height: 0; padding: 0 20px 12px; position: relative; }
+.aovivo { min-height: 0; padding: 0 20px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px; }
+.aovivo-area { position: relative; min-width: 0; min-height: 0; }
 .mosaico { height: 100%; display: grid; gap: 14px; grid-template-columns: repeat(var(--colunas, 1), minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); }
-.aovivo-vazio { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 40px; color: var(--mudo); font-size: 20px; }
+.aovivo-vazio { position: absolute; inset: 0; display: grid; place-items: center; align-content: center; gap: 10px; text-align: center; padding: 40px; color: var(--mudo); font-size: 20px; margin: 0; }
+.aovivo-vazio strong { display: block; color: var(--texto); font: 500 clamp(40px, 7vw, 96px)/1.05 var(--mono); }
 .aovivo-vazio[hidden] { display: none; }
 
 .tela { min-width: 0; min-height: 0; padding: 16px 20px; display: grid; grid-template-rows: auto minmax(120px, 1fr) auto; gap: 8px; overflow: hidden; }
@@ -30,10 +32,39 @@ body.aovivo-corpo .topo { padding: 14px 28px; }
 .mosaico:not([data-telas="1"]) .tela-titulo { font-size: clamp(14px, 1.2vw, 18px); }
 .mosaico:not([data-telas="1"]) .palco-legenda span { display: none; }
 
-.faixa { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; padding: 10px 28px 14px; font: 13px var(--mono); border-top: 1px solid var(--linha); }
+.faixa-barra { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 8px 28px 12px; border-top: 1px solid var(--linha); }
+.faixa { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; font: 13px var(--mono); min-width: 0; }
+.som { flex: none; border: 1px solid var(--linha); border-radius: 999px; padding: 6px 14px; font: 500 13px var(--sans); color: var(--mudo); background: transparent; cursor: pointer; }
+.som[aria-pressed="true"] { color: var(--escuro); background: #3EE6C4; border-color: transparent; }
+.som.pede-clique { color: var(--escuro); background: #FFB547; border-color: transparent; }
+.som:focus-visible { outline: 2px solid #FFB547; outline-offset: 3px; }
+.tela.falada { box-shadow: 0 0 0 1px rgba(62,230,196,.5) inset; }
 .faixa-item strong { font-weight: 500; }
 .faixa-item.alerta strong { color: #FF4D6D; }
 
+/* Painel da fila: o que roda agora, a contagem, o que aguarda e o que acabou de sair. */
+.fila { width: clamp(280px, 24vw, 380px); min-height: 0; overflow: auto; padding: 16px 18px; display: grid; gap: 16px; align-content: start; }
+.fila[hidden] { display: none; }
+.fila h2 { margin: 0; font-weight: 500; font-size: 18px; }
+.fila h3 { margin: 0 0 6px; font: 500 11px var(--mono); color: var(--mudo); text-transform: uppercase; letter-spacing: .12em; }
+.fila p { margin: 0; }
+.fila-estado.alerta { color: #FF4D6D; }
+.fila-contagem { font: 500 clamp(30px, 3vw, 46px)/1 var(--mono); }
+.fila-atual { font-size: 17px; line-height: 1.3; }
+.fila-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.fila-lista li { display: grid; gap: 2px; font-size: 14px; line-height: 1.3; }
+.fila-lista .ordem { color: var(--mudo); }
+.fila-lista a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.fila-nota { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--vidro-forte); }
+.fila-nota.falhou { color: #FF4D6D; }
+.fila-resumo { color: var(--mudo); font-size: 13px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+@media (max-width: 1100px) {
+  body.aovivo-corpo { height: auto; overflow: auto; }
+  .aovivo { grid-template-columns: minmax(0, 1fr); }
+  .aovivo-area { min-height: 70vh; }
+  .fila { width: auto; }
+}
 @media (max-width: 800px) {
   body.aovivo-corpo { height: auto; overflow: auto; }
   .mosaico { grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(420px, auto); height: auto; }

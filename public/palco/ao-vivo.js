@@ -2,8 +2,9 @@
 // sozinha as salas gravadas, em laço, sem chamar a IA. Tudo por textContent.
 import { revelar } from '/palco/efeitos.js';
 import { criarPalco } from '/palco/motor.js';
-import { colunas, dataCurta, falasDeReprise, filaDeReprise, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
+import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
 import { calor, citados } from '/palco/texto.js';
+import { criarVoz } from '/palco/voz.js';
 
 const INTERVALO_SALAS_MS = 5_000;
 const INTERVALO_MONITOR_MS = 30_000;
@@ -65,6 +66,8 @@ function criarTela(sala, modo) {
 
   return {
     id: sala.id,
+    indiceDe: (salaMembroId) => membros.findIndex((m) => m.id === salaMembroId),
+    falada(sim) { caixa.classList.toggle('falada', sim); },
     // Mostra uma fala. Devolve uma promessa que cumpre quando o texto termina de aparecer.
     fala(f, animar) {
       revelando?.terminar();
@@ -104,11 +107,26 @@ function criarTela(sala, modo) {
   };
 }
 
+// ---- Voz: desligada por padrão. O botão passa por desligado, voz local e voz neural (se o navegador tiver).
+const botaoSom = $('#som');
+function desenharSom() {
+  const d = voz.descricao();
+  botaoSom.textContent = d.rotulo;
+  botaoSom.title = d.detalhe;
+  botaoSom.setAttribute('aria-pressed', String(voz.ligada));
+  botaoSom.classList.toggle('pede-clique', d.rotulo.startsWith('clique'));
+  botaoSom.disabled = !voz.disponivel;
+}
+const voz = criarVoz(desenharSom);
+botaoSom.onclick = () => voz.alternar();
+desenharSom();
+document.addEventListener('visibilitychange', () => { if (document.hidden) voz.calar(); });
+
 // ---- Ao vivo: uma tela por sala rodando, alimentada pelo mesmo SSE da página da sala.
 const vivas = new Map();
 
 async function abrirViva(id) {
-  const v = { tela: null, fonte: null, aoVivo: false, vistas: new Set(), terminouEm: null };
+  const v = { tela: null, fonte: null, aoVivo: false, vistas: new Set(), terminouEm: null, pendentes: [], tocando: false };
   vivas.set(id, v);
   try {
     const { sala } = await api('/api/salas/' + id);
@@ -121,19 +139,48 @@ async function abrirViva(id) {
     if (v.vistas.has(f.id)) return;
     v.vistas.add(f.id);
     // As falas que chegam antes do primeiro `estado` são histórico: entram inteiras.
-    v.tela.fala(f, v.aoVivo);
+    if (!v.aoVivo) { v.tela.fala(f, false); return; }
+    v.pendentes.push(f);
+    tocarPendentes(v);
   });
-  v.fonte.addEventListener('pensando', (m) => { const p = JSON.parse(m.data); v.tela.pensando(p.salaMembroId, p.nome); });
+  // Com fala ainda sendo ouvida, o aviso de quem pensa esperaria a vez dele: a tela segue quem está sendo ouvido.
+  v.fonte.addEventListener('pensando', (m) => { const p = JSON.parse(m.data); if (!v.tocando) v.tela.pensando(p.salaMembroId, p.nome); });
   v.fonte.addEventListener('estado', (m) => {
     v.aoVivo = true;
     const rodando = JSON.parse(m.data).estado === 'rodando';
     v.terminouEm = rodando ? null : v.terminouEm ?? Date.now();
-    if (!rodando) v.tela.repouso();
+    // Com fala ainda sendo ouvida, o palco só descansa quando ela terminar.
+    if (!rodando) { if (v.tocando) v.descansarDepois = true; else v.tela.repouso(); }
   });
+}
+
+// A sala que fala em voz alta é uma só: a primeira que está na tela.
+const emFoco = (v) => { for (const outra of vivas.values()) if (outra.tela) return outra === v; return false; };
+
+// Sem som, cada fala entra assim que chega, como sempre. Com som, a próxima espera a voz terminar; se
+// acumular demais, as mais antigas entram sem voz para a tela não ficar para trás.
+async function tocarPendentes(v) {
+  if (v.tocando) return;
+  v.tocando = true;
+  try {
+    while (v.pendentes.length) {
+      if (v.pendentes.length > 3) { voz.calar(); for (const velha of v.pendentes.splice(0, v.pendentes.length - 1)) v.tela.fala(velha, false); }
+      const f = v.pendentes.shift();
+      const falada = voz.ligada && emFoco(v);
+      v.tela.falada(falada);
+      v.tela.fala(f, true);
+      if (falada) await voz.falar(f.autorTipo === 'membro' ? v.tela.indiceDe(f.salaMembroId) : -1, f.texto);
+    }
+  } finally {
+    v.tocando = false;
+    v.tela?.falada(false);
+    if (v.descansarDepois) { v.descansarDepois = false; v.tela?.repouso(); }
+  }
 }
 
 function fecharViva(id) {
   const v = vivas.get(id);
+  if (v && v.tocando && emFoco(v)) voz.calar();
   vivas.delete(id);
   v?.fonte?.close();
   v?.tela?.fechar();
@@ -144,7 +191,7 @@ let reprise = null;
 
 function novaReprise() {
   const ctl = { cancelada: false, acordar: new Set(), tela: null };
-  ctl.cancelar = () => { ctl.cancelada = true; for (const a of ctl.acordar) a(); ctl.tela?.fechar(); ctl.tela = null; };
+  ctl.cancelar = () => { ctl.cancelada = true; voz.calar(); for (const a of ctl.acordar) a(); ctl.tela?.fechar(); ctl.tela = null; };
   // Espera `ms`, mas volta na hora se a reprise for cancelada e não anda com a aba escondida.
   ctl.dormir = (ms) => new Promise((ok) => {
     if (ctl.cancelada) return ok();
@@ -173,12 +220,17 @@ async function tocarSala(id, ctl) {
     let solta = null;
     await Promise.race([ctl.tela.fala(f, true), new Promise((ok) => { solta = ok; ctl.acordar.add(ok); })]);
     ctl.acordar.delete(solta);
-    await ctl.dormir(tempoDeLeitura(f.texto));
+    // Com som, o ritmo é o da voz; sem som, o de leitura.
+    if (voz.ligada) { ctl.tela.falada(true); await voz.falar(f.autorTipo === 'membro' ? ctl.tela.indiceDe(f.salaMembroId) : -1, f.texto); await ctl.dormir(600); }
+    else { ctl.tela.falada(false); await ctl.dormir(tempoDeLeitura(f.texto)); }
   }
   if (ctl.cancelada) return;
   const s = await api(`/api/salas/${id}/sintese`).catch(() => null);
   if (ctl.cancelada) return;
-  if (s?.sintese?.conteudo?.veredito) { ctl.tela.veredito(s.sintese.conteudo.veredito, s.sintese.media ?? null); await ctl.dormir(VEREDITO_MS); }
+  if (s?.sintese?.conteudo?.veredito) {
+    ctl.tela.veredito(s.sintese.conteudo.veredito, s.sintese.media ?? null);
+    if (voz.ligada) { await voz.falar(-1, 'Veredito. ' + s.sintese.conteudo.veredito); await ctl.dormir(1500); } else await ctl.dormir(VEREDITO_MS);
+  }
   else ctl.tela.repouso();
   await ctl.dormir(1500);
   ctl.tela?.fechar();
@@ -187,10 +239,10 @@ async function tocarSala(id, ctl) {
 
 async function tocarReprises(ctl) {
   while (!ctl.cancelada) {
-    const fila = filaDeReprise(salas);
-    $('#vazio').textContent = fila.length ? '' : 'Nenhuma sala gravada ainda. A tela começa sozinha quando houver a primeira.';
-    if (!fila.length) { await ctl.dormir(10_000); continue; }
-    for (const id of fila) {
+    const gravadas = filaDeReprise(salas);
+    if (!gravadas.length && !fila) $('#vazio').textContent = 'Nenhuma sala gravada ainda. A tela começa sozinha quando houver a primeira.';
+    if (!gravadas.length) { await ctl.dormir(10_000); continue; }
+    for (const id of gravadas) {
       if (ctl.cancelada) return;
       try { await tocarSala(id, ctl); } catch { await ctl.dormir(5_000); }
     }
@@ -212,12 +264,88 @@ async function vigiar() {
   for (const [id, v] of vivas) {
     if (rodando.has(id)) continue;
     v.terminouEm ??= Date.now();
-    if (Date.now() - v.terminouEm > SOBRA_AO_VIVO_MS) fecharViva(id);
+    if (!v.tocando && Date.now() - v.terminouEm > SOBRA_AO_VIVO_MS) fecharViva(id);
   }
   if (vivas.size) { reprise?.cancelar(); reprise = null; }
   else if (!reprise) { reprise = novaReprise(); tocarReprises(reprise); }
   desenharFaixa();
 }
+
+// ---- Fila de análise: GET /api/fila. Enquanto a rota não existir (404), o painel fica escondido.
+let fila = null, filaExiste = true, filaLidaEm = 0;
+
+async function lerFila() {
+  if (document.hidden) return;
+  if (!filaExiste && Date.now() - filaLidaEm < 60_000) return;
+  filaLidaEm = Date.now();
+  try {
+    const r = await fetch('/api/fila', { headers: { accept: 'application/json' } });
+    if (r.status === 404) { filaExiste = false; fila = null; }
+    else if (r.ok && !r.redirected) { fila = await r.json(); filaExiste = true; }
+  } catch { /* segue com o último retrato */ }
+  desenharFila();
+}
+
+function desenharFila() {
+  const painel = $('#fila');
+  painel.hidden = !fila;
+  desenharEspera();
+  if (!fila) return;
+  const e = estadoDaFila(fila);
+  const blocos = [el('h2', null, 'Fila de análise'), el('p', 'fila-estado mono' + (e.alerta ? ' alerta' : ''), e.texto)];
+  blocos.push(el('p', 'mono mudo', `${dinheiroCurto(fila.gastoHojeUsd)} de ${dinheiroCurto(fila.tetoUsdDia)} hoje · uma a cada ${fila.intervaloMin} min`));
+  if (fila.atual) {
+    const b = el('div');
+    b.append(el('h3', null, 'agora'), el('p', 'fila-atual', fila.atual.titulo));
+    blocos.push(b);
+  } else if (fila.proximaEm && !fila.motivoParada) {
+    const b = el('div');
+    const relogio = el('p', 'fila-contagem', contagem(fila.proximaEm) || '00:00');
+    relogio.id = 'fila-contagem';
+    b.append(el('h3', null, 'próxima em'), relogio);
+    blocos.push(b);
+  }
+  const espera = fila.aguardando?.itens || [];
+  if (espera.length) {
+    const b = el('div'), ol = el('ol', 'fila-lista');
+    espera.forEach((i, k) => { const li = el('li'); li.append(el('span', 'mono ordem', String(k + 1).padStart(2, '0')), el('span', null, i.titulo)); ol.append(li); });
+    b.append(el('h3', null, `aguardando · ${fila.aguardando.total}`), ol);
+    blocos.push(b);
+  }
+  const feitas = fila.recentes || [];
+  if (feitas.length) {
+    const b = el('div'), ul = el('ul', 'fila-lista');
+    for (const r of feitas) {
+      const li = el('li');
+      const falhou = r.estado === 'falhou', nota = notaCurta(r.notaMedia);
+      li.append(el('span', 'mono fila-nota' + (falhou ? ' falhou' : ''), falhou ? 'falhou' : nota ? 'nota ' + nota : 'sem nota'));
+      if (r.salaId != null) { const a = el('a', null, r.titulo); a.href = '/salas/' + Number(r.salaId); li.append(a); } else li.append(el('span', null, r.titulo));
+      if (r.resumo) li.append(el('span', 'fila-resumo', r.resumo));
+      ul.append(li);
+    }
+    b.append(el('h3', null, 'acabaram de sair'), ul);
+    blocos.push(b);
+  }
+  painel.replaceChildren(...blocos);
+}
+
+// Sem nenhuma sala na tela, o espaço do palco diz o que a fila está esperando.
+function desenharEspera() {
+  if (!fila || mosaico.querySelector('.tela')) return;
+  const vazio = $('#vazio');
+  const falta = !fila.motivoParada && fila.proximaEm ? contagem(fila.proximaEm) : null;
+  const proxima = fila.aguardando?.itens?.[0]?.titulo;
+  if (falta) vazio.replaceChildren(el('span', null, 'próxima análise em'), el('strong', null, falta), el('span', null, proxima || ''));
+  else vazio.replaceChildren(el('span', null, 'fila de análise: ' + estadoDaFila(fila).texto));
+}
+
+// A contagem anda de segundo em segundo, sem pedir nada ao servidor.
+setInterval(() => {
+  if (document.hidden || !fila?.proximaEm || fila.motivoParada) return;
+  const relogio = document.getElementById('fila-contagem');
+  if (relogio) relogio.textContent = contagem(fila.proximaEm) || '00:00';
+  desenharEspera();
+}, 1000);
 
 // ---- Faixa de estado: discreta, sempre visível.
 let monitor = null;
@@ -230,6 +358,7 @@ function desenharFaixa() {
   if (semContatoDesde) item('servidor', 'sem contato desde ' + hhmm(new Date(semContatoDesde)), true);
   item('modo', vivas.size ? `ao vivo · ${vivas.size} ${vivas.size === 1 ? 'sala' : 'salas'}` : 'reprise');
   item('salas gravadas', String(salas.filter((s) => s.falas > 0).length));
+  if (fila) { const e = estadoDaFila(fila); item('fila', `${e.texto} · ${fila.aguardando?.total ?? 0} aguardando`, e.alerta); }
   if (monitor) {
     const r = monitor.rodada;
     if (r) item(r.dia === monitor.hoje ? 'rodada de hoje' : 'última rodada', `${r.dia.split('-').reverse().slice(0, 2).join('/')} · ${r.estado} · ${r.fios.length} ${r.fios.length === 1 ? 'fio' : 'fios'}`, r.estado === 'falhou');
@@ -246,8 +375,10 @@ async function lerMonitor() {
   desenharFaixa();
 }
 
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { vigiar(); lerMonitor(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { vigiar(); lerMonitor(); lerFila(); } });
 setInterval(vigiar, INTERVALO_SALAS_MS);
+setInterval(lerFila, INTERVALO_SALAS_MS);
+lerFila();
 setInterval(lerMonitor, INTERVALO_MONITOR_MS);
 vigiar();
 lerMonitor();
