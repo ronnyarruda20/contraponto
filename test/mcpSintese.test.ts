@@ -139,3 +139,76 @@ describe('consultar_sala', () => {
     await c.close();
   });
 });
+
+describe('consultar_sala: falhas e prazo', () => {
+  // `antes` vê cada requisição que o MCP faz ao app e pode trocar a resposta.
+  type Antes = (r: Request) => Response | undefined | Promise<Response | undefined>;
+  async function ligarCom(app: { fetch: (r: Request) => Response | Promise<Response> }, antes: Antes) {
+    const api: Api = criarApi({
+      url: 'http://app.teste', token: TOKEN_OPERADOR,
+      fetch: async (u, i) => { const r = new Request(u, i); return (await antes(r)) ?? app.fetch(r); },
+    });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    const c = new Client({ name: 'teste', version: '0.0.0' });
+    await Promise.all([criarServidorMcp(api, relogio).connect(b), c.connect(a)]);
+    return c;
+  }
+  const falha = () => new Response(JSON.stringify({ erro: 'indisponível' }), { status: 503, headers: { 'content-type': 'application/json' } });
+  const ehLeitura = (r: Request) => r.method === 'GET' && /^\/api\/salas\/\d+$/.test(new URL(r.url).pathname);
+
+  it('uma leitura que falha uma vez não derruba a consulta', async () => {
+    const app = await appDeTeste(sql);
+    let falhou = false;
+    const c = await ligarCom(app.app, (r) => { if (!falhou && ehLeitura(r)) { falhou = true; return falha(); } return undefined; });
+    esperarEm = app.executor;
+    const r = await ok('consultar_sala', { titulo: 'Soluço', assuntos, rodadas: 1 }, c);
+    expect(falhou).toBe(true);
+    expect(r).toMatchObject({ estado: 'pausada', andamento: null });
+    expect(r.sintese).toMatchObject({ media: 6.3 });
+    await c.close();
+  });
+
+  it('leituras que falham sempre: erro com o id da sala e como continuar', async () => {
+    const app = await appDeTeste(sql);
+    const c = await ligarCom(app.app, (r) => (ehLeitura(r) ? falha() : undefined));
+    esperarEm = null;
+    const r = await chamar('consultar_sala', { titulo: 'Fora do ar', assuntos, rodadas: 1 }, c);
+    const [{ id }] = await sql`SELECT id FROM sala WHERE titulo = 'Fora do ar'`;
+    expect(r.erro).toBe(true);
+    expect(r.texto).toContain(`na sala ${id}`);
+    expect(r.texto).toContain(`ver_sintese ${id}`);
+    await app.executor.ocioso(Number(id));
+    await c.close();
+  });
+
+  it('/iniciar que falha depois de criar: o erro ainda traz o id', async () => {
+    const app = await appDeTeste(sql);
+    const c = await ligarCom(app.app, (r) => (r.method === 'POST' && r.url.endsWith('/iniciar') ? falha() : undefined));
+    const r = await chamar('consultar_sala', { titulo: 'Sem partida', assuntos, rodadas: 1 }, c);
+    const [{ id }] = await sql`SELECT id FROM sala WHERE titulo = 'Sem partida'`;
+    expect(r.erro).toBe(true);
+    expect(r.texto).toContain(`na sala ${id}`);
+    await c.close();
+  });
+
+  it('o prazo vale antes de cada chamada: uma chamada lenta já estoura e nenhuma leitura sai depois', async () => {
+    let soltar!: () => void;
+    const presa = new Promise<void>((ok) => { soltar = ok; });
+    const lenta = await appDeTeste(sql, { cliente: clienteRodada({ segurarFala: () => presa }) });
+    let leituras = 0;
+    const c = await ligarCom(lenta.app, (r) => {
+      if (r.method === 'POST' && r.url.endsWith('/iniciar')) agora += 8 * 60_000; // o /iniciar "demora" 8 minutos
+      if (ehLeitura(r)) leituras += 1;
+      return undefined;
+    });
+    esperarEm = null;
+    const inicio = agora;
+    const r = await ok('consultar_sala', { titulo: 'Estouro', assuntos, rodadas: 1 }, c);
+    expect(leituras).toBe(0);
+    expect(agora - inicio).toBeLessThanOrEqual(8 * 60_000 + 2000);
+    expect(r).toMatchObject({ salaId: expect.any(Number), estado: 'rodando', aviso: expect.stringMatching(/passou de 8 minutos/) });
+    soltar();
+    await lenta.executor.ocioso(r.salaId);
+    await c.close();
+  });
+});

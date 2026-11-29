@@ -269,6 +269,8 @@ As ferramentas de leitura rodam sem perguntar; as que mudam algo pedem confirma�
 crédito da DeepSeek. O token vale como sessão só em `/api/*`: nenhuma página abre com ele.
 Fumaça sem gastar crédito: `npm run fumaca:mcp`.
 
+`consultar_sala` pode levar até ~8 minutos; se o Claude Code cortar antes, defina `MCP_TOOL_TIMEOUT` (em milissegundos) com pelo menos 540000. Em qualquer corte, siga com `esperar_sala`/`ver_sintese` usando o id da sala.
+
 ## 🗺️ Roteiro
 
 **Fase 1**

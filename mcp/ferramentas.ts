@@ -74,21 +74,41 @@ type Consulta = {
 export async function consultarSala(api: Api, a: Consulta, relogio: Relogio) {
   const fim = relogio.agora() + CONSULTA_MAX_MS;
   const { id: salaId } = await api.post<{ id: number }>('/api/salas', { ...a, rodadas: a.rodadas ?? 2 });
-  await api.post(`/api/salas/${salaId}/iniciar`);
+  // Daqui em diante a sala existe (e pode gastar crédito): nenhum erro pode esconder o id.
+  const PRAZO = Symbol('prazo');
+  // O prazo vale antes de CADA chamada HTTP, não só entre as leituras.
+  const http = <T>(f: () => Promise<T>): Promise<T> => (relogio.agora() >= fim ? Promise.reject(PRAZO) : f());
+  const comId = (e: unknown, o: string) =>
+    new ErroApi(e instanceof ErroApi ? e.status : 0, `falhou ${o} na sala ${salaId} (ela existe): ${e instanceof Error ? e.message : String(e)}. Continue com ver_sala ${salaId} / ver_sintese ${salaId}`);
+  let ultimo: { estado: string; motivoPausa: string | null } = { estado: 'rodando', motivoPausa: null };
+  try {
+    await http(() => api.post(`/api/salas/${salaId}/iniciar`));
+  } catch (e) {
+    if (e !== PRAZO) throw comId(e, 'ao iniciar');
+  }
+  let falhas = 0;
   for (;;) {
-    const { sala } = await api.get<SalaComFalas>(`/api/salas/${salaId}${SEM_FALAS}`);
-    const base = { salaId, estado: sala.estado, motivoPausa: sala.motivoPausa };
-    if (sala.estado !== 'rodando') {
-      const e = await api.get<SinteseApi>(`/api/salas/${salaId}/sintese`);
-      if (e.andamento !== 'gerando') {
-        const custoUsd = (await api.get<ResumoSalaApi[]>('/api/salas')).find((s) => s.id === salaId)?.custoUsd ?? null;
-        // Só o fim das rodadas gera síntese sozinho: parada por falha ou eco volta sem ela.
-        const sem = !e.sintese && !e.andamento ? { aviso: 'a sala parou sem síntese (veja motivoPausa e ver_sala); siga com iniciar_sala ou peça sintetizar_sala' } : {};
-        return { ...base, custoUsd, ...formatarSintese(e), ...sem };
+    try {
+      const { sala } = await http(() => api.get<SalaComFalas>(`/api/salas/${salaId}${SEM_FALAS}`));
+      ultimo = { estado: sala.estado, motivoPausa: sala.motivoPausa };
+      if (sala.estado !== 'rodando') {
+        const e = await http(() => api.get<SinteseApi>(`/api/salas/${salaId}/sintese`));
+        if (e.andamento !== 'gerando') {
+          const custoUsd = (await http(() => api.get<ResumoSalaApi[]>('/api/salas'))).find((s) => s.id === salaId)?.custoUsd ?? null;
+          // Só o fim das rodadas gera síntese sozinho: parada por falha ou eco volta sem ela.
+          const sem = !e.sintese && !e.andamento ? { aviso: 'a sala parou sem síntese (veja motivoPausa e ver_sala); siga com iniciar_sala ou peça sintetizar_sala' } : {};
+          return { salaId, ...ultimo, custoUsd, ...formatarSintese(e), ...sem };
+        }
+      }
+      falhas = 0;
+    } catch (e) {
+      if (e !== PRAZO) {
+        // Queda passageira (app reiniciando, 5xx): tenta de novo, até 3 seguidas.
+        if (!(e instanceof ErroApi) || ++falhas >= 3) throw comId(e, 'ao acompanhar');
       }
     }
     const restante = fim - relogio.agora();
-    if (restante <= 0) return { ...base, aviso: 'passou de 8 minutos: continue com esperar_sala e ver_sintese usando o salaId' };
+    if (restante <= 0) return { salaId, ...ultimo, aviso: 'passou de 8 minutos: continue com esperar_sala e ver_sintese usando o salaId' };
     await relogio.dormir(Math.min(ESPERA_PASSO_MS, restante));
   }
 }
@@ -203,7 +223,7 @@ export function criarServidorMcp(api: Api, relogio: Relogio = RELOGIO_REAL): Mcp
   s.registerTool('consultar_sala', {
     description: `${GASTA}Roda uma sala de ponta a ponta: cria (sem membros, os 3 padrão; rodadas padrão 2), começa, espera as rodadas `
       + 'e a síntese e devolve síntese, placar, custo e o salaId. Espera no máximo 8 minutos; se passar, devolve o salaId e o estado '
-      + 'para seguir com esperar_sala e ver_sintese.',
+      + 'para seguir com esperar_sala e ver_sintese. Se o Claude Code cortar antes, aumente MCP_TOOL_TIMEOUT (ms) para pelo menos 540000.',
     inputSchema: {
       titulo: z.string().min(1).max(200),
       assuntos: ASSUNTOS,
