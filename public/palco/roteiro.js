@@ -46,10 +46,11 @@ export function contagem(iso, agora = Date.now()) {
 }
 
 // Uma linha sobre o estado da fila. alerta = parou por algo que pede atenção (teto ou falhas).
+// Fila vazia nunca é alerta, mesmo quando a explicação cita o teto (a reserva das revisões, por exemplo).
 export function estadoDaFila(f, agora = Date.now()) {
   if (!f) return null;
   if (f.atual) return { texto: 'analisando agora', alerta: false };
-  if (f.motivoParada) return { texto: f.motivoParada, alerta: /teto|falha/i.test(f.motivoParada) };
+  if (f.motivoParada) return { texto: f.motivoParada, alerta: !/^fila vazia/i.test(f.motivoParada) && /teto|falha/i.test(f.motivoParada) };
   const falta = f.proximaEm ? contagem(f.proximaEm, agora) : null;
   return { texto: falta ? 'próxima análise em ' + falta : 'pronta para a próxima', alerta: false };
 }

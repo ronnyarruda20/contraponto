@@ -102,8 +102,21 @@ describe('fila de análise na tela', () => {
   });
 
   it('fila vazia com explicação continua sendo fila vazia, sem alerta', () => {
-    for (const motivo of ['fila vazia: todas as ideias do ranking já foram revistas hoje', 'fila vazia: sem ranking recente para rever']) {
+    for (const motivo of [
+      'fila vazia: todas as ideias do ranking já foram revistas hoje', 'fila vazia: sem ranking recente para rever',
+      // cita o teto, mas é a reserva das revisões, não o teto do dia estourado
+      'fila vazia: as revisões de hoje já usaram a parte delas do teto', 'fila vazia: as revisões esperam a rodada de hoje',
+    ]) {
       expect(estadoDaFila({ ...base, motivoParada: motivo }, agora)).toEqual({ texto: motivo, alerta: false });
+    }
+  });
+
+  it('os alarmes de verdade seguem em vermelho', () => {
+    for (const motivo of ['teto do dia atingido', 'desligada sozinha depois de 3 falhas seguidas: x', 'sem preço cadastrado para deepseek-flash: o teto não tem como ser conferido']) {
+      expect(estadoDaFila({ ...base, motivoParada: motivo }, agora)!.alerta, motivo).toBe(true);
+    }
+    for (const motivo of ['desligada', 'rodada diária em andamento', 'fila vazia']) {
+      expect(estadoDaFila({ ...base, motivoParada: motivo }, agora)!.alerta, motivo).toBe(false);
     }
   });
 
