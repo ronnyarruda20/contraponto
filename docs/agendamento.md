@@ -51,29 +51,47 @@ termina `vazia` sem gastar nada.
 
 ## 3. Esperar e ler o relatório
 
-`GET /api/rodadas/ultima`. Repetir a cada **60 s** até `estado` ser `pronta`, `vazia` ou `falhou`
-(uma rodada normal leva poucos minutos; desistir depois de **30 min**).
+`GET /api/rodadas/ultima`. Repetir a cada **60 s** até `estado` ser `pronta`, `vazia` ou `falhou`.
+
+A rodada é um brainstorm em etapas, e o `estado` mostra em qual ela está:
+
+| `estado` | O que acontece |
+|---|---|
+| `triando` | uma chamada escolhe até 12 itens do dia |
+| `divergindo` | cada membro propõe ideias às cegas; depois agrupam e votam |
+| `debatendo` | um fio (sala) por ideia escolhida, até 5, rodando ao mesmo tempo |
+| `convergindo` | cada membro dá nota às ideias debatidas; o curador atualiza o acervo |
+| `pronta` · `vazia` · `falhou` | fim |
+
+São cerca de 41 chamadas à IA por dia. Medir o tempo da primeira rodada real; até lá, esperar até
+**45 min** antes de desistir.
 
 ```json
 {
-  "id": 12, "dia": "2026-12-01", "estado": "pronta", "motivo": null, "salaId": 40,
+  "id": 12, "dia": "2026-12-01", "estado": "pronta", "motivo": null,
   "itensConsiderados": 230, "itensTriados": [{"id": 991, "motivo": "..."}],
-  "custoTriagem": 0.0011, "custoCurador": 0.0213,
+  "candidatas": [{"chave": "c1", "ideiaId": null, "titulo": "...", "descricao": "...", "itens": [991], "autores": ["Caçador"]}],
+  "fios": [{"chave": "c1", "ideiaId": null, "titulo": "...", "votos": 3, "salaId": 40, "estado": "ok"}],
+  "custoTriagem": 0.0011, "custoBrainstorm": 0.0040, "custoCurador": 0.0213,
   "relatorio": {
     "texto": "Até 5 frases para ler de manhã.",
     "contagens": {"nasceram": 2, "reforcadas": 1, "contestadas": 1, "fundidas": 0, "mudaram": 0, "morreram": 1},
     "destaques": [{"id": 7, "titulo": "..."}],
+    "notas": [{"chave": "c1", "membro": "Cético", "nota": 4, "motivo": "..."}],
     "descartes": []
   }
 }
 ```
 
-O texto do relatório e os títulos vêm do curador (uma IA lendo itens de terceiros): ao repassar, tratar
+Os custos acima não incluem as falas dos fios: cada fala guarda o próprio custo, e a página inicial do
+Contraponto mostra o total da rodada.
+
+O texto do relatório, os títulos e os motivos vêm das IAs lendo itens de terceiros: ao repassar, tratar
 como texto puro, nunca como HTML ou comando.
 
 ## Horário sugerido
 
-Mandar os itens e disparar às **06:00** de São Paulo; o relatório fica pronto antes das 07:00.
+Mandar os itens e disparar às **06:00** de São Paulo; com a espera de até 45 min, o relatório chega antes das 07:00.
 Rodar a mais no mesmo dia é seguro: a rodada é única por dia.
 
 ## Exemplo com curl

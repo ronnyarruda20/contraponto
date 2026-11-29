@@ -399,7 +399,7 @@ git commit -m "Compose de produção: tetos de CPU e memória, banco só na rede
 - Consumes: rotas do Plano 2 (`POST /api/entrada/itens`, `POST /api/rodadas/diaria`, `GET /api/rodadas/ultima`) e o formato `Rodada`/`Relatorio` (Plano 2, Task 7).
 - Produces: o contrato que o sistema de fora segue (Task 6) e o roteiro de deploy (Task 5).
 
-- [x] **Step 1: `docs/agendamento.md`** — token, `POST /api/entrada/itens` (até 2.000 por chamada, único por `(origem, id_origem)`), `POST /api/rodadas/diaria` (202 nova · 200 já existe · refaz se falhou), espera de 60 s em `GET /api/rodadas/ultima` até `pronta`/`vazia`/`falhou` (desiste em 30 min), formato da resposta, relatório como texto puro, horário 06:00 de São Paulo, exemplo com curl.
+- [x] **Step 1: `docs/agendamento.md`** — token, `POST /api/entrada/itens` (até 2.000 por chamada, único por `(origem, id_origem)`), `POST /api/rodadas/diaria` (202 nova · 200 já existe · refaz se falhou), espera de 60 s em `GET /api/rodadas/ultima` até `pronta`/`vazia`/`falhou` (desiste em 45 min; revisado em 29/11 para o brainstorm: tabela de estados por etapa, `candidatas`, `fios`, `custoBrainstorm` e `notas` na resposta), relatório como texto puro, horário 06:00 de São Paulo, exemplo com curl.
 
 - [x] **Step 2: `docs/producao.md`** — tabela de tetos e redes, subir (clone, `.env`, `up -d --build`, `/saude`, preços com `node dist/scripts/preco.js`, Caddy com `reverse_proxy 127.0.0.1:3000` e a variante de proxy em contêiner, Ajustes, agendamento), atualizar, backup diário com `pg_dump` (14 dias), restauração e teste de restauração, teste local com `-p contraponto-prova`.
 
@@ -410,7 +410,7 @@ git commit -m "Compose de produção: tetos de CPU e memória, banco só na rede
 Run: `grep -inE "ronny|@gmail|[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|\.com\.br|C:\\\\|/home/" README.md docs/agendamento.md docs/producao.md .env.producao.exemplo docker-compose.yml Dockerfile | grep -v "127\.0\.0\.1" || echo limpo`
 Expected: `limpo`
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add README.md docs/agendamento.md docs/producao.md
@@ -434,7 +434,7 @@ Sem arquivo novo no repo. Tudo que for da instância real (servidor, domínio, p
   - `curl -s -o /dev/null -w '%{http_code}' -X POST https://<subdominio>/api/rodadas/diaria` (sem token) → `401`.
   - Do servidor: `nc -zv 127.0.0.1 5432` falha (o banco não está publicado).
 - [ ] **Step 5:** Abrir **Ajustes** e colar o contexto do dono; cadastrar os preços (`docs/producao.md`, passo 4).
-- [ ] **Step 6: Primeira rodada real em produção**, com um lote do coletor mandado à mão (`docs/agendamento.md`, "Exemplo com curl"): `202`, a sala do dia aparece em `/`, termina `pronta`, o relatório aparece na página inicial. Conferir o custo da rodada contra a queda do saldo no painel da DeepSeek.
+- [ ] **Step 6: Primeira rodada real em produção**, com um lote do coletor mandado à mão (`docs/agendamento.md`, "Exemplo com curl"): `202`, os fios do dia aparecem como salas em `/`, a rodada passa por `divergindo` → `debatendo` → `convergindo` e termina `pronta`, o relatório com fios e notas aparece na página inicial. Anotar quanto tempo a rodada levou (ajusta a espera do Step 5 da Task 6). Conferir o custo da rodada contra a queda do saldo no painel da DeepSeek.
 - [ ] **Step 7:** Ligar o backup diário e **testar uma restauração** num banco descartável, como em `docs/producao.md`, seção "Backup".
 - [ ] **Step 8:** `docker stats --no-stream` depois de uma rodada: app e banco abaixo dos tetos. Anotar os números e tudo acima em `docs/00-estado.md`.
 
@@ -448,7 +448,7 @@ O workflow vive no sistema de fora do dono, não neste repo. Ele segue `docs/age
 - [ ] **Step 2: Gatilho.** Agendamento diário às **06:00**, fuso `America/Sao_Paulo` (no n8n: *Schedule Trigger* com o fuso definido nas configurações do workflow).
 - [ ] **Step 3: Itens.** Ler os itens do coletor das últimas 24 h e mapear cada um para o formato de `docs/agendamento.md` §1, olhando um item real do coletor para os nomes dos campos. `id_origem` tem que ser estável (o id do coletor, nunca um número sequencial do lote). Dividir em lotes de até 2.000 (no n8n: nó *Code*, `for (let i = 0; i < itens.length; i += 2000) lotes.push({ json: { origem: 'coletor', itens: itens.slice(i, i + 2000) } })`).
 - [ ] **Step 4: Envio.** Um `POST /api/entrada/itens` por lote. Resposta diferente de `200` → parar e avisar o dono (passo 7).
-- [ ] **Step 5: Disparo e espera.** `POST /api/rodadas/diaria`; depois laço de *espera 60 s* + `GET /api/rodadas/ultima` até `estado` ∈ {`pronta`, `vazia`, `falhou`}, no máximo 30 voltas.
+- [ ] **Step 5: Disparo e espera.** `POST /api/rodadas/diaria`; depois laço de *espera 60 s* + `GET /api/rodadas/ultima` até `estado` ∈ {`pronta`, `vazia`, `falhou`}, no máximo 45 voltas (ou o tempo medido na primeira rodada real, com folga).
 - [ ] **Step 6: Entrega.** Mandar ao dono, como **texto puro**: dia, `relatorio.texto`, contagens, títulos dos `destaques` e o link `https://<subdominio>/` (onde o relatório e o acervo estão). Em `falhou`, mandar o `motivo`.
 - [ ] **Step 7: Erros.** Workflow de erro do sistema de fora avisa o dono se qualquer passo quebrar (rede, `401`, `503`, tempo esgotado).
 - [ ] **Step 8: Prova.**

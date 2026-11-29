@@ -2,9 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** O dono abre o Contraponto de manhã e vê o relatório da rodada do dia na página inicial; em `/acervo` vê o grafo das ideias no visual Palco, clica numa ideia para ler histórico, itens e teste, e registra o resultado do teste; em `/ajustes` escreve o contexto dele.
+**Goal:** O dono abre o Contraponto de manhã e vê o relatório da rodada do dia na página inicial (texto do curador, os fios de debate com link para cada conversa e a tabela de notas de cada membro); em `/acervo` vê o grafo das ideias no visual Palco, clica numa ideia para ler histórico, itens e teste, e registra o resultado do teste; em `/ajustes` escreve o contexto dele.
 
-**Architecture:** Só leitura e tela sobre o que o Plano 2 grava. Peças novas: leituras do acervo e das rodadas (`src/db/acervo.ts`, `src/db/rodadas.ts`), layout compartilhado (`src/web/layout.ts`), cartão do relatório (`src/web/relatorio.ts`), páginas do acervo e dos ajustes (`src/web/paginasAcervo.ts`) e o JS do grafo (`public/acervo.js`, Cytoscape.js servido do `node_modules`). A rota de resultado de teste já existe (Plano 2, Task 8).
+**Architecture:** Só leitura e tela sobre o que o Plano 2 grava. Peças novas: leituras do acervo e das rodadas (`src/db/acervo.ts`, `src/db/rodadas.ts`), layout compartilhado (`src/web/layout.ts`), cartão do relatório (`src/web/relatorio.ts`), páginas do acervo e dos ajustes (`src/web/paginasAcervo.ts`) e o JS do grafo (`public/acervo.js`, Cytoscape.js servido do `node_modules`). A rota de resultado de teste já existe (Plano 2, Task 9).
+
+> **Revisado em 29/11 para o brainstorm do Plano 2:** a rodada não tem mais uma sala só. Ela tem até 5 fios
+> (`rodada_fio`, uma sala por ideia debatida) e as notas de cada membro (`relatorio.notas`). O relatório mostra os
+> fios e as notas; o custo soma triagem, brainstorm, curador e as falas de todos os fios.
 
 **Tech Stack:** o mesmo dos Planos 1 e 2 + **Cytoscape.js 3** (MIT) como dependência de produção.
 
@@ -20,8 +24,10 @@
 - Arestas: `apoia` `#3EE68B`, `contradiz` `#FF4D6D`, `fundida` tracejada e apagada.
 - Filtro por estado; `morta` começa **desligado**.
 - Resultado de teste: efeitos `reforca` (+2), `contesta` (−2), `mata` (pede confirmação). Só aparece em ideia que não está morta.
-- Contexto do dono: até **20.000 caracteres**, guardado em `ajuste.contexto_dono`. Também editáveis na mesma tela: `max_itens_rodada` (1 a 40) e `rodadas_diaria` (1 a 6).
-- Relatório da manhã: última rodada em destaque, com as 6 anteriores em lista curta. Custo da rodada = triagem + falas da sala do dia + curador; sem nenhum preço → "sem preço".
+- Contexto do dono: até **20.000 caracteres**, guardado em `ajuste.contexto_dono`. Também editáveis na mesma tela: `max_itens_rodada` (1 a 40), `max_ideias_debate` (1 a 8) e `rodadas_diaria` (1 a 6).
+- Relatório da manhã: última rodada em destaque, com as 6 anteriores em lista curta. Custo da rodada = triagem + brainstorm + curador + falas de **todos os fios**; sem nenhum preço → "sem preço".
+- Fios no relatório: título, votos, estado (`debatendo`, `ok`, `falhou`) e link para a sala, mais votados primeiro.
+- Notas no relatório: uma linha por ideia debatida, uma coluna por membro e a média; nota a **mais de 3 pontos da média** da linha fica marcada (quem discordou). Nota nula aparece como "–" e fica fora da média.
 
 ---
 
@@ -59,8 +65,9 @@ test/
   - `grafoAcervo(sql): Promise<Grafo>` (todas as ideias, mortas inclusive, por id)
   - `type IdeiaDetalhe = { id: number; titulo: string; descricao: string; teste: string; estado: EstadoIdeia; forca: number; criadaEm: Date; atualizadaEm: Date; eventos: { tipo: string; motivo: string; autor: 'curador' | 'dono'; criadaEm: Date; dia: string | null }[]; itens: { id: number; fonte: string; titulo: string; link: string | null; resumo: string }[]; relacoes: { id: number; titulo: string; tipo: 'apoia' | 'contradiz' | 'fundida'; sentido: 'saida' | 'entrada' }[] }`
   - `lerIdeia(sql, id: number): Promise<IdeiaDetalhe | null>` (eventos do mais antigo ao mais novo; `dia` = dia da rodada do evento, `AAAA-MM-DD`)
-  - `type ResumoRodada = { id: number; dia: string; estado: Rodada['estado']; motivo: string | null; salaId: number | null; relatorio: Relatorio | null; itensConsiderados: number; itensTriados: number; custoUsd: number | null }`
-  - `resumoRodadas(sql, limite?: number): Promise<ResumoRodada[]>` (por dia, mais recente primeiro; padrão 7)
+  - `type ResumoRodada = { id: number; dia: string; estado: Rodada['estado']; motivo: string | null; relatorio: Relatorio | null; itensConsiderados: number; itensTriados: number; fios: FioRodada[]; custoUsd: number | null }`
+  - `resumoRodadas(sql, limite?: number): Promise<ResumoRodada[]>` (por dia, mais recente primeiro; padrão 7; fios por votos e depois chave)
+  - Consome também `FioRodada` (Plano 2, Task 8).
 
 - [ ] **Step 1: Testes (falham)**
 
@@ -117,17 +124,26 @@ describe('leituras do acervo', () => {
 });
 
 describe('resumo das rodadas', () => {
-  it('soma triagem, falas da sala e curador; sem preço nenhum dá null', async () => {
-    const salaId = await repo.criarSala(sql, { titulo: 'Rodada', rodadas: 1, assuntos: [{ titulo: 'x', texto: 'y' }], membros: membrosRodada('deepseek-flash') });
-    await repo.gravarFala(sql, { salaId, autorTipo: 'membro', salaMembroId: null, texto: 'f1', custoUsd: 0.01 });
-    await repo.gravarFala(sql, { salaId, autorTipo: 'membro', salaMembroId: null, texto: 'f2', custoUsd: null });
-    await sql`INSERT INTO rodada (dia, estado, sala_id, custo_triagem, custo_curador, itens_considerados, itens_triados)
-      VALUES ('2026-12-03', 'pronta', ${salaId}, 0.001, 0.02, 40, ${sql.json([{ id: 1, motivo: 'm' }, { id: 2, motivo: 'm' }])})`;
+  it('soma triagem, brainstorm, curador e as falas de todos os fios; traz os fios; sem preço nenhum dá null', async () => {
+    const sala = () => repo.criarSala(sql, { titulo: 'Fio', rodadas: 1, assuntos: [{ titulo: 'x', texto: 'y' }], membros: membrosRodada('deepseek-flash') });
+    const s1 = await sala(), s2 = await sala();
+    await repo.gravarFala(sql, { salaId: s1, autorTipo: 'membro', salaMembroId: null, texto: 'f1', custoUsd: 0.01 });
+    await repo.gravarFala(sql, { salaId: s2, autorTipo: 'membro', salaMembroId: null, texto: 'f2', custoUsd: 0.005 });
+    await repo.gravarFala(sql, { salaId: s2, autorTipo: 'membro', salaMembroId: null, texto: 'f3', custoUsd: null });
+    const [{ id: rod }] = await sql`INSERT INTO rodada (dia, estado, custo_triagem, custo_brainstorm, custo_curador, itens_considerados, itens_triados)
+      VALUES ('2026-12-03', 'pronta', 0.001, 0.004, 0.02, 40, ${sql.json([{ id: 1, motivo: 'm' }, { id: 2, motivo: 'm' }])}) RETURNING id`;
+    await sql`INSERT INTO rodada_fio (rodada_id, chave, ideia_id, titulo, votos, sala_id, estado) VALUES
+      (${rod}, 'c1', NULL, 'Menos votada', 1, ${s1}, 'ok'),
+      (${rod}, 'c2', NULL, 'Mais votada', 3, ${s2}, 'falhou')`;
     await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-02', 'vazia')`;
     const [hoje, ontem, anteontem] = await resumoRodadas(sql);
-    expect(hoje).toMatchObject({ dia: '2026-12-03', estado: 'pronta', salaId, itensConsiderados: 40, itensTriados: 2 });
-    expect(hoje.custoUsd).toBeCloseTo(0.031, 6);
-    expect(ontem).toMatchObject({ dia: '2026-12-02', estado: 'vazia', custoUsd: null, salaId: null, itensTriados: 0 });
+    expect(hoje).toMatchObject({ dia: '2026-12-03', estado: 'pronta', itensConsiderados: 40, itensTriados: 2 });
+    expect(hoje.custoUsd).toBeCloseTo(0.04, 6);
+    expect(hoje.fios).toEqual([
+      { chave: 'c2', ideiaId: null, titulo: 'Mais votada', votos: 3, salaId: s2, estado: 'falhou' },
+      { chave: 'c1', ideiaId: null, titulo: 'Menos votada', votos: 1, salaId: s1, estado: 'ok' },
+    ]);
+    expect(ontem).toMatchObject({ dia: '2026-12-02', estado: 'vazia', custoUsd: null, fios: [], itensTriados: 0 });
     expect(anteontem.dia).toBe('2026-12-01');
     expect(await resumoRodadas(sql, 1)).toHaveLength(1);
   });
@@ -192,26 +208,37 @@ export async function lerIdeia(sql: Sql, id: number): Promise<IdeiaDetalhe | nul
 - [ ] **Step 4: Implementar `src/db/rodadas.ts`**
 
 ```ts
-import type { Relatorio, Rodada } from '../rodada/rodada.js';
+import type { FioRodada, Relatorio, Rodada } from '../rodada/rodada.js';
 import type { Sql } from './conexao.js';
 
 export type ResumoRodada = {
-  id: number; dia: string; estado: Rodada['estado']; motivo: string | null; salaId: number | null;
-  relatorio: Relatorio | null; itensConsiderados: number; itensTriados: number; custoUsd: number | null;
+  id: number; dia: string; estado: Rodada['estado']; motivo: string | null; relatorio: Relatorio | null;
+  itensConsiderados: number; itensTriados: number; fios: FioRodada[]; custoUsd: number | null;
 };
 
-/** Custo da rodada = triagem + falas da sala do dia + curador. Parte sem preço não soma; nada com preço → null. */
+/**
+ * Custo da rodada = triagem + brainstorm (propor, votar, notas) + curador + falas de todos os fios.
+ * Parte sem preço não soma; nada com preço → null.
+ */
 export async function resumoRodadas(sql: Sql, limite = 7): Promise<ResumoRodada[]> {
   const linhas = await sql`
-    SELECT r.id, r.dia::text AS dia, r.estado, r.motivo, r.sala_id, r.relatorio, r.itens_considerados,
-           jsonb_array_length(r.itens_triados) AS n_triados, r.custo_triagem, r.custo_curador,
-           (SELECT sum(f.custo_usd) FROM fala f WHERE f.sala_id = r.sala_id) AS custo_falas
+    SELECT r.id, r.dia::text AS dia, r.estado, r.motivo, r.relatorio, r.itens_considerados,
+           jsonb_array_length(r.itens_triados) AS n_triados, r.custo_triagem, r.custo_brainstorm, r.custo_curador,
+           (SELECT sum(f.custo_usd) FROM fala f JOIN rodada_fio rf ON rf.sala_id = f.sala_id WHERE rf.rodada_id = r.id) AS custo_falas
     FROM rodada r ORDER BY r.dia DESC LIMIT ${limite}`;
+  if (!linhas.length) return [];
+  const fios = await sql`
+    SELECT rodada_id, chave, ideia_id, titulo, votos, sala_id, estado FROM rodada_fio
+    WHERE rodada_id IN ${sql(linhas.map((l) => l.id))} ORDER BY votos DESC, chave`;
   return linhas.map((l) => {
-    const partes = [l.custo_triagem, l.custo_curador, l.custo_falas].filter((v) => v != null).map(Number);
+    const partes = [l.custo_triagem, l.custo_brainstorm, l.custo_curador, l.custo_falas].filter((v) => v != null).map(Number);
     return {
-      id: Number(l.id), dia: l.dia, estado: l.estado, motivo: l.motivo, salaId: l.sala_id == null ? null : Number(l.sala_id),
-      relatorio: l.relatorio ?? null, itensConsiderados: l.itens_considerados, itensTriados: l.n_triados,
+      id: Number(l.id), dia: l.dia, estado: l.estado, motivo: l.motivo, relatorio: l.relatorio ?? null,
+      itensConsiderados: l.itens_considerados, itensTriados: l.n_triados,
+      fios: fios.filter((f) => f.rodada_id === l.id).map((f) => ({
+        chave: f.chave, ideiaId: f.ideia_id == null ? null : Number(f.ideia_id), titulo: f.titulo, votos: f.votos,
+        salaId: f.sala_id == null ? null : Number(f.sala_id), estado: f.estado,
+      })),
       custoUsd: partes.length ? partes.reduce((s, v) => s + v, 0) : null,
     };
   });
@@ -227,7 +254,7 @@ Expected: PASS (3 testes)
 
 ```bash
 git add src/db/acervo.ts src/db/rodadas.ts test/leituraAcervo.test.ts
-git commit -m "Leituras do acervo (grafo e detalhe da ideia) e resumo das rodadas com custo"
+git commit -m "Leituras do acervo (grafo e detalhe da ideia) e resumo das rodadas com fios e custo"
 ```
 
 ---
@@ -240,7 +267,7 @@ git commit -m "Leituras do acervo (grafo e detalhe da ideia) e resumo das rodada
 - Test: `test/telas.test.ts`
 
 **Interfaces:**
-- Consumes: `html`, `Html` (Plano 1) · `ResumoRodada`, `resumoRodadas` (Task 1) · `criarApp` com `rodadas` (Plano 2, Task 8) · `criarRodadas` (Plano 2) · `clienteRodada` (ajuda de teste do Plano 2).
+- Consumes: `html`, `Html` (Plano 1) · `ResumoRodada`, `resumoRodadas` (Task 1) · `FioRodada`, `membrosRodada` (Plano 2, Task 8) · `NotaMembro` (Plano 2, Task 6) · `criarApp` com `rodadas` (Plano 2, Task 9) · `criarRodadas` (Plano 2) · `clienteRodada` (ajuda de teste do Plano 2).
 - Produces:
   - `layout(titulo: string, corpo: Html, scripts?: Html | ''): string` · `dinheiro(v: number | null): string` · `type Secao = 'salas' | 'acervo' | 'ajustes'` · `topo(atual: Secao): Html` (em `src/web/layout.ts`)
   - `cartaoRodadas(rodadas: ResumoRodada[]): Html` (em `src/web/relatorio.ts`)
@@ -281,6 +308,8 @@ export async function appDeTeste(sql: Sql) {
 // test/telas.test.ts
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Sql } from '../src/db/conexao.js';
+import * as repo from '../src/db/repositorio.js';
+import { membrosRodada } from '../src/rodada/rodada.js';
 import { appDeTeste } from './ajuda/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
 
@@ -299,16 +328,26 @@ describe('página inicial', () => {
     expect(p).toContain('href="/ajustes"');
   });
 
-  it('mostra o relatório da última rodada escapado, com contagens, destaques e as anteriores', async () => {
+  it('mostra o relatório da última rodada escapado, com contagens, destaques, fios, notas e as anteriores', async () => {
     const [{ id: ideia }] = await sql`INSERT INTO ideia (titulo, descricao) VALUES ('x', 'd') RETURNING id`;
+    const salaId = await repo.criarSala(sql, { titulo: 'Fio', rodadas: 1, assuntos: [{ titulo: 'x', texto: 'y' }], membros: membrosRodada('deepseek-flash') });
     const rel = {
       texto: 'Dia <script>alert(1)</script> bom.',
       contagens: { nasceram: 2, reforcadas: 1, contestadas: 0, fundidas: 0, mudaram: 0, morreram: 1 },
       destaques: [{ id: Number(ideia), titulo: 'Ideia <b>forte</b>' }],
+      notas: [
+        { chave: 'c1', membro: 'Caçador', nota: 9, motivo: 'vende' },
+        { chave: 'c1', membro: 'Cético', nota: 2, motivo: 'quem paga?' },
+        { chave: 'c1', membro: 'Pragmático', nota: 8, motivo: 'teste barato' },
+        { chave: 'c2', membro: 'Caçador', nota: null, motivo: '' },
+      ],
       descartes: ['operação 3 (voar): operação desconhecida'],
     };
-    await sql`INSERT INTO rodada (dia, estado, relatorio, itens_considerados, itens_triados, custo_triagem)
-      VALUES ('2026-12-02', 'pronta', ${sql.json(rel)}, 40, ${sql.json([{ id: 1, motivo: 'm' }])}, 0.002)`;
+    const [{ id: rod }] = await sql`INSERT INTO rodada (dia, estado, relatorio, itens_considerados, itens_triados, custo_triagem)
+      VALUES ('2026-12-02', 'pronta', ${sql.json(rel)}, 40, ${sql.json([{ id: 1, motivo: 'm' }])}, 0.002) RETURNING id`;
+    await sql`INSERT INTO rodada_fio (rodada_id, chave, titulo, votos, sala_id, estado) VALUES
+      (${rod}, 'c1', 'Lembrete <i>por</i> WhatsApp', 3, ${salaId}, 'ok'),
+      (${rod}, 'c2', 'Painel de faltas', 2, NULL, 'falhou')`;
     await sql`INSERT INTO rodada (dia, estado, motivo) VALUES ('2026-12-01', 'falhou', 'curador falhou: x')`;
     const p = await pagina('/');
     expect(p).toContain('RELATÓRIO DA MANHÃ · 02/12/2026');
@@ -316,8 +355,16 @@ describe('página inicial', () => {
     expect(p).not.toContain('<script>alert(1)');
     expect(p).toContain(`<a href="/acervo?ideia=${ideia}">Ideia &lt;b&gt;forte&lt;/b&gt;</a>`);
     expect(p).toContain('+2 nasceram');
-    expect(p).toContain('1 de 40 itens');
+    expect(p).toContain('1 de 40 itens · 2 fios');
     expect(p).toContain('US$ 0,0020');
+    expect(p).toContain(`<a href="/salas/${salaId}">Lembrete &lt;i&gt;por&lt;/i&gt; WhatsApp</a>`);
+    expect(p).toContain('3 votos · ok');
+    expect(p).toContain('2 votos · falhou');
+    // Média de c1 = (9 + 2 + 8) / 3 = 6,3: o 2 do Cético está a mais de 3 pontos e fica marcado.
+    expect(p).toContain('<td class="mono isolada" title="quem paga?">2</td>');
+    expect(p).toContain('<td class="mono" title="vende">9</td>');
+    expect(p).toContain('<td class="mono media">6,3</td>');
+    expect(p).toContain('<td class="mono" title="">–</td>');
     expect(p).toContain('01/12/2026 · falhou');
     expect(p).toContain('1 operação(ões) do curador descartada(s)');
   });
@@ -365,18 +412,50 @@ export function topo(atual: Secao): Html {
 
 ```ts
 import type { ResumoRodada } from '../db/rodadas.js';
+import type { NotaMembro } from '../rodada/brainstorm.js';
+import type { FioRodada } from '../rodada/rodada.js';
 import { html, type Html } from './html.js';
 import { dinheiro } from './layout.js';
 
 const ESTADO: Record<ResumoRodada['estado'], string> = {
   triando: 'triando os itens…',
-  conversando: 'a sala do dia está conversando…',
-  curando: 'o curador está trabalhando…',
+  divergindo: 'os membros estão propondo ideias…',
+  debatendo: 'as ideias estão em debate…',
+  convergindo: 'notas e curador…',
   pronta: 'pronta',
-  vazia: 'sem conversa hoje',
+  vazia: 'sem debate hoje',
   falhou: 'falhou',
 };
 const data = (dia: string) => dia.split('-').reverse().join('/');
+const plural = (n: number, s: string) => `${n} ${s}${n === 1 ? '' : 's'}`;
+const umaCasa = (v: number) => v.toFixed(1).replace('.', ',');
+
+function listaFios(fios: FioRodada[]): Html | '' {
+  if (!fios.length) return '';
+  return html`<ol class="fios">${fios.map((f) => html`<li>${f.salaId ? html`<a href="/salas/${f.salaId}">${f.titulo}</a>` : html`<span>${f.titulo}</span>`}
+    <span class="mono mudo">${plural(f.votos, 'voto')} · ${f.estado}</span></li>`)}</ol>`;
+}
+
+/** Uma linha por ideia debatida, uma coluna por membro. Nota a mais de 3 pontos da média da linha fica marcada. */
+function tabelaNotas(notas: NotaMembro[], fios: FioRodada[]): Html | '' {
+  if (!notas.length) return '';
+  const membros = [...new Set(notas.map((n) => n.membro))];
+  const chaves = [...new Set([...fios.map((f) => f.chave), ...notas.map((n) => n.chave)])].filter((c) => notas.some((n) => n.chave === c));
+  const titulo = (c: string) => fios.find((f) => f.chave === c)?.titulo ?? c;
+  return html`<table class="notas">
+  <thead><tr><th>Ideia</th>${membros.map((m) => html`<th>${m}</th>`)}<th>média</th></tr></thead>
+  <tbody>${chaves.map((c) => {
+    const daLinha = membros.map((m) => notas.find((n) => n.chave === c && n.membro === m));
+    const validas = daLinha.map((n) => n?.nota).filter((v): v is number => typeof v === 'number');
+    const media = validas.length ? validas.reduce((s, v) => s + v, 0) / validas.length : null;
+    return html`<tr><th scope="row">${titulo(c)}</th>${daLinha.map((n) => {
+      const v = n?.nota;
+      if (typeof v !== 'number') return html`<td class="mono" title="${n?.motivo ?? ''}">–</td>`;
+      const isolada = media != null && Math.abs(v - media) > 3;
+      return html`<td class="mono${isolada ? ' isolada' : ''}" title="${n!.motivo}">${v}</td>`;
+    })}<td class="mono media">${media == null ? '–' : umaCasa(media)}</td></tr>`;
+  })}</tbody></table>`;
+}
 
 export function cartaoRodadas(rodadas: ResumoRodada[]): Html {
   if (!rodadas.length) {
@@ -389,16 +468,18 @@ export function cartaoRodadas(rodadas: ResumoRodada[]): Html {
   return html`<section class="vidro relatorio">
   <header class="relatorio-topo">
     <span class="mono mudo">RELATÓRIO DA MANHÃ · ${data(u.dia)}</span>
-    <span class="mono mudo">${ESTADO[u.estado]} · ${u.itensTriados} de ${u.itensConsiderados} itens · ${dinheiro(u.custoUsd)}</span>
+    <span class="mono mudo">${ESTADO[u.estado]} · ${u.itensTriados} de ${u.itensConsiderados} itens · ${plural(u.fios.length, 'fio')} · ${dinheiro(u.custoUsd)}</span>
   </header>
   ${u.estado === 'falhou' ? html`<p class="erro">${u.motivo ?? 'falhou sem motivo registrado'}</p>` : ''}
   ${r ? html`<p class="relatorio-texto">${r.texto}</p>` : ''}
   ${c ? html`<p class="contagens mono"><span>+${c.nasceram} nasceram</span><span>${c.reforcadas} ganharam força</span><span>${c.contestadas} contestadas</span><span>${c.fundidas} fundidas</span><span>${c.morreram} morreram</span></p>` : ''}
   ${r?.destaques.length ? html`<ol class="destaques">${r.destaques.map((d) => html`<li><a href="/acervo?ideia=${d.id}">${d.titulo}</a></li>`)}</ol>` : ''}
-  <p class="relatorio-links">${u.salaId ? html`<a class="botao-fantasma" href="/salas/${u.salaId}">Ver a conversa do dia</a>` : ''}<a class="botao-fantasma" href="/acervo">Abrir o acervo</a></p>
+  ${listaFios(u.fios)}
+  ${tabelaNotas(r?.notas ?? [], u.fios)}
+  <p class="relatorio-links"><a class="botao-fantasma" href="/acervo">Abrir o acervo</a></p>
   ${r?.descartes.length ? html`<details><summary class="mono mudo">${r.descartes.length} operação(ões) do curador descartada(s)</summary>
     <ul class="mono mudo">${r.descartes.map((d) => html`<li>${d}</li>`)}</ul></details>` : ''}
-  ${antes.length ? html`<ol class="rodadas-antes mono mudo">${antes.map((a) => html`<li>${data(a.dia)} · ${ESTADO[a.estado]} · ${dinheiro(a.custoUsd)}${a.salaId ? html` · <a href="/salas/${a.salaId}">conversa</a>` : ''}</li>`)}</ol>` : ''}
+  ${antes.length ? html`<ol class="rodadas-antes mono mudo">${antes.map((a) => html`<li>${data(a.dia)} · ${ESTADO[a.estado]} · ${plural(a.fios.length, 'fio')} · ${dinheiro(a.custoUsd)}</li>`)}</ol>` : ''}
 </section>`;
 }
 ```
@@ -452,6 +533,14 @@ Import: `import { resumoRodadas } from '../db/rodadas.js';`. Trocar a rota por:
 .destaques a { border-bottom: 1px solid color-mix(in srgb, #FFB547 60%, transparent); }
 .relatorio-links { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; }
 .rodadas-antes { list-style: none; padding: 10px 0 0; margin: 0; border-top: 1px solid var(--linha); display: grid; gap: 4px; }
+.fios { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.fios a { border-bottom: 1px solid var(--linha); }
+.notas { border-collapse: collapse; width: 100%; font-size: 14px; }
+.notas th, .notas td { padding: 6px 10px; text-align: center; border-bottom: 1px solid var(--linha); }
+.notas th[scope="row"] { text-align: left; font-weight: 500; }
+.notas thead th { color: var(--mudo); font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+.notas td.isolada { color: #FF4D6D; font-weight: 700; }
+.notas td.media { color: var(--mudo); }
 ```
 
 - [ ] **Step 9: Rodar a suíte inteira e ver passar** (`paginas.ts` mudou: as telas do Plano 1 também precisam passar)
@@ -476,7 +565,7 @@ git commit -m "Relatório da manhã na página inicial e navegação entre salas
 - Test: `test/telas.test.ts` (acrescenta casos)
 
 **Interfaces:**
-- Consumes: `layout`, `topo` (Task 2) · `grafoAcervo`, `lerIdeia` (Task 1) · `ESTADOS`, `EstadoIdeia` (Plano 2) · `POST /api/ideias/:id/resultado` (Plano 2, Task 8).
+- Consumes: `layout`, `topo` (Task 2) · `grafoAcervo`, `lerIdeia` (Task 1) · `ESTADOS`, `EstadoIdeia` (Plano 2) · `POST /api/ideias/:id/resultado` (Plano 2, Task 9).
 - Produces:
   - `COR_ESTADO: Record<EstadoIdeia, string>` · `paginaAcervo(): string` (em `src/web/paginasAcervo.ts`)
   - Rotas: `GET /acervo` (sessão) · `GET /api/acervo` (sessão) → `Grafo` · `GET /api/ideias/:id` (sessão) → `IdeiaDetalhe` · `404` · `GET /vendor/cytoscape.min.js` e `GET /acervo.js` (estáticos, sem sessão)
@@ -850,9 +939,16 @@ ON CONFLICT DO NOTHING;
 -- Rodada de exemplo com data antiga: não bloqueia a rodada de hoje nem muda o "desde a última rodada".
 INSERT INTO rodada (dia, estado, itens_considerados, itens_triados, relatorio, criada_em, concluida_em) VALUES
   ('2000-01-01', 'pronta', 3, '[{"id":1,"motivo":"exemplo"}]',
-   '{"texto":"[exemplo] Duas ideias ganharam força com o resultado do teste.","contagens":{"nasceram":1,"reforcadas":2,"contestadas":1,"fundidas":1,"mudaram":0,"morreram":0},"destaques":[],"descartes":["operação 4 (voar): operação desconhecida"]}',
+   '{"texto":"[exemplo] Duas ideias ganharam força com o resultado do teste.","contagens":{"nasceram":1,"reforcadas":2,"contestadas":1,"fundidas":1,"mudaram":0,"morreram":0},"destaques":[],"notas":[{"chave":"c1","membro":"Caçador","nota":9,"motivo":"vende"},{"chave":"c1","membro":"Cético","nota":2,"motivo":"quem paga?"},{"chave":"c1","membro":"Pragmático","nota":8,"motivo":"teste barato"},{"chave":"c2","membro":"Caçador","nota":5,"motivo":"talvez"},{"chave":"c2","membro":"Cético","nota":6,"motivo":"já existe"},{"chave":"c2","membro":"Pragmático","nota":null,"motivo":""}],"descartes":["operação 4 (voar): operação desconhecida"]}',
    '2000-01-01', '2000-01-01')
 ON CONFLICT (dia) DO NOTHING;
+
+-- Dois fios de exemplo, sem sala (aparecem sem link).
+INSERT INTO rodada_fio (rodada_id, chave, titulo, votos, estado)
+  SELECT id, f.chave, f.titulo, f.votos, f.estado FROM rodada,
+    (VALUES ('c1', '[exemplo] Lembrete de consulta por WhatsApp', 3, 'ok'), ('c2', '[exemplo] Painel de faltas para clínicas', 2, 'falhou')) AS f(chave, titulo, votos, estado)
+  WHERE dia = '2000-01-01'
+ON CONFLICT DO NOTHING;
 ```
 
 ```sql
@@ -874,7 +970,7 @@ Depois: `npm run db:dev`, aplicar a semente (comando no topo do arquivo), `npm r
 4. Clicar no "Lembrete": painel mostra estado "em teste · força 3", o teste, o histórico com o evento "você · resultado do teste" com borda lilás, 3 itens; o item `javascript:` aparece **sem link**.
 5. Registrar resultado "reforça" com um texto: o nó cresce (força 5) e o evento novo aparece no histórico. "Mata" pede confirmação.
 6. Abrir `http://localhost:3000/acervo?ideia=<id do Painel>` abre direto o painel dele.
-7. Console do navegador sem erro. Em `/` com a semente e sem rodada real: o cartão mostra "RELATÓRIO DA MANHÃ · 01/01/2000".
+7. Console do navegador sem erro. Em `/` com a semente e sem rodada real: o cartão mostra "RELATÓRIO DA MANHÃ · 01/01/2000", os dois fios sem link (3 votos · ok, 2 votos · falhou) e a tabela de notas com o 2 do Cético em vermelho na primeira linha.
 
 Depois de conferir, aplicar `dev/limpar-semente.sql`.
 
@@ -895,7 +991,7 @@ git commit -m "Tela do acervo: grafo no Palco, detalhe da ideia, filtro por esta
 
 **Interfaces:**
 - Consumes: `lerAjustesRodada` (Plano 2, Task 4) · `gravarTexto` (Plano 2, Task 1) · `layout`, `topo` (Task 2).
-- Produces: `paginaAjustes(a: { contextoDono: string; maxItensRodada: number; rodadasDiaria: number }, salvo: boolean): string` · Rotas: `GET /ajustes` (sessão) · `POST /ajustes` (sessão; form `contexto_dono`, `max_itens_rodada`, `rodadas_diaria`) → `303 /ajustes?salvo=1` · `413` se o contexto passa de 20.000 caracteres.
+- Produces: `paginaAjustes(a: { contextoDono: string; maxItensRodada: number; maxIdeiasDebate: number; rodadasDiaria: number }, salvo: boolean): string` · Rotas: `GET /ajustes` (sessão) · `POST /ajustes` (sessão; form `contexto_dono`, `max_itens_rodada`, `max_ideias_debate`, `rodadas_diaria`) → `303 /ajustes?salvo=1` · `413` se o contexto passa de 20.000 caracteres.
 
 - [ ] **Step 1: Acrescentar os testes (falham)**
 
@@ -904,11 +1000,11 @@ No topo de `test/telas.test.ts`: `import { lerAjustesRodada } from '../src/db/ac
 ```ts
 describe('ajustes', () => {
   it('grava contexto aparado e números no intervalo; vazio mantém o valor atual', async () => {
-    const f = new URLSearchParams({ contexto_dono: '  Sou dev <Java>, não sugerir curso.  ', max_itens_rodada: '99', rodadas_diaria: '' });
+    const f = new URLSearchParams({ contexto_dono: '  Sou dev <Java>, não sugerir curso.  ', max_itens_rodada: '99', max_ideias_debate: '0', rodadas_diaria: '' });
     const r = await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: f }));
     expect(r.status).toBe(303);
     expect(r.headers.get('location')).toBe('/ajustes?salvo=1');
-    expect(await lerAjustesRodada(sql)).toEqual({ contextoDono: 'Sou dev <Java>, não sugerir curso.', maxItensRodada: 40, rodadasDiaria: 2 });
+    expect(await lerAjustesRodada(sql)).toEqual({ contextoDono: 'Sou dev <Java>, não sugerir curso.', maxItensRodada: 40, maxIdeiasDebate: 1, rodadasDiaria: 2 });
   });
 
   it('a página mostra o contexto escapado e o aviso de salvo', async () => {
@@ -919,7 +1015,7 @@ describe('ajustes', () => {
   });
 
   it('recusa contexto gigante e POST sem sessão', async () => {
-    const grande = new URLSearchParams({ contexto_dono: 'x'.repeat(20_001), max_itens_rodada: '12', rodadas_diaria: '2' });
+    const grande = new URLSearchParams({ contexto_dono: 'x'.repeat(20_001), max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2' });
     expect((await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: grande }))).status).toBe(413);
     expect((await t.app.request('/ajustes', { method: 'POST', body: new URLSearchParams({ contexto_dono: 'x' }) })).status).toBe(401);
     expect((await lerAjustesRodada(sql)).contextoDono).toBe('Sou dev <Java>, não sugerir curso.');
@@ -935,7 +1031,7 @@ Expected: FAIL — `/ajustes` dá 404
 - [ ] **Step 3: Página (fim de `src/web/paginasAcervo.ts`)**
 
 ```ts
-export function paginaAjustes(a: { contextoDono: string; maxItensRodada: number; rodadasDiaria: number }, salvo: boolean): string {
+export function paginaAjustes(a: { contextoDono: string; maxItensRodada: number; maxIdeiasDebate: number; rodadasDiaria: number }, salvo: boolean): string {
   return layout('Ajustes', html`
 ${topo('ajustes')}
 <main class="ajustes">
@@ -948,6 +1044,7 @@ ${topo('ajustes')}
     <p class="mono mudo">Entra na triagem, nos membros da rodada e no curador, e vai para a DeepSeek a cada rodada.
       Fica só no banco deste servidor, nunca no código. Não ponha senha, chave nem dado de terceiros aqui.</p>
     <label>Itens por rodada (1 a 40) <input name="max_itens_rodada" type="number" min="1" max="40" value="${a.maxItensRodada}"></label>
+    <label>Ideias em debate por dia (1 a 8) <input name="max_ideias_debate" type="number" min="1" max="8" value="${a.maxIdeiasDebate}"></label>
     <label>Rodadas de conversa por dia (1 a 6) <input name="rodadas_diaria" type="number" min="1" max="6" value="${a.rodadasDiaria}"></label>
     <button class="botao">Salvar</button>
   </form>
@@ -975,6 +1072,7 @@ Imports: acrescentar `lerAjustesRodada` ao import de `../db/acervo.js`, `gravarT
     const atuais = await lerAjustesRodada(sql);
     await repo.gravarTexto(sql, 'contexto_dono', contexto);
     await repo.gravarTexto(sql, 'max_itens_rodada', String(inteiro(f.max_itens_rodada, 1, 40, atuais.maxItensRodada)));
+    await repo.gravarTexto(sql, 'max_ideias_debate', String(inteiro(f.max_ideias_debate, 1, 8, atuais.maxIdeiasDebate)));
     await repo.gravarTexto(sql, 'rodadas_diaria', String(inteiro(f.rodadas_diaria, 1, 6, atuais.rodadasDiaria)));
     return c.redirect('/ajustes?salvo=1', 303);
   });
@@ -1007,9 +1105,9 @@ git commit -m "Ajustes: contexto do dono, itens por rodada e rodadas por dia edi
 Sem arquivo novo no repo. Usa o banco de dev que já passou pela prova real do Plano 2 (Task 9), com ideias de verdade.
 
 - [ ] **Step 1:** O dono abre `/ajustes`, cola o contexto real dele e salva. Conferir no banco que o texto chegou: `docker compose -f docker-compose.dev.yml exec db psql -U contraponto -c "SELECT length(valor) FROM ajuste WHERE chave = 'contexto_dono'"`.
-- [ ] **Step 2:** Em `/`, o cartão mostra a rodada real: texto do curador legível, contagens que batem com `SELECT count(*) FROM ideia_evento WHERE rodada_id = <id>` por tipo, 3 destaques que abrem a ideia certa no acervo, custo igual ao somado à mão (triagem + falas + curador).
+- [ ] **Step 2:** Em `/`, o cartão mostra a rodada real: texto do curador legível, contagens que batem com `SELECT count(*) FROM ideia_evento WHERE rodada_id = <id>` por tipo, 3 destaques que abrem a ideia certa no acervo, os fios do dia com votos e link para cada conversa, a tabela de notas com quem discordou marcado, custo igual ao somado à mão (triagem + brainstorm + curador + falas de todos os fios).
 - [ ] **Step 3:** Em `/acervo`, o dono lê 3 ideias pelo painel e confirma: o teste termina em gente real; os itens com link abrem a fonte certa; o histórico conta a história da ideia em ordem.
-- [ ] **Step 4:** O dono registra um resultado de teste real (ou um combinado para a prova) e dispara a rodada do dia seguinte (Plano 2, Task 9, Step 6). Na rodada seguinte, o evento do dono aparece no prompt do curador (conferir no texto do assunto "Ideias abertas do acervo" da sala nova: linha `- DONO · resultado_teste: …`).
+- [ ] **Step 4:** O dono registra um resultado de teste real (ou um combinado para a prova) e dispara a rodada do dia seguinte (Plano 2, Task 10). Na rodada seguinte, o evento do dono chega como evidência: se a ideia for debatida, a linha `- DONO · resultado_teste: …` aparece no assunto do fio dela; o curador a considera em qualquer caso (conferir no relatório e no histórico da ideia).
 - [ ] **Step 5:** Abrir `/acervo` no celular (ou com a janela estreita): grafo em cima, painel embaixo, nada cortado.
 - [ ] **Step 6:** Anotar no `docs/00-estado.md` (privado) o que ficou estranho na tela, para virar ajuste antes do deploy.
 
