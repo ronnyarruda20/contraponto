@@ -5,13 +5,16 @@ import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
 import { grafoAcervo, lerAjustesRodada, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
+import { lerDiagnostico } from '../db/diagnostico.js';
 import { lerMonitor } from '../db/monitor.js';
+import { gravarPreco, listarPrecos, validarPreco } from '../db/precos.js';
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import { gravarEstado, validarEstado } from '../externo/estado.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
+import { gravarAjustes, lerTodosAjustes, MAX_CONTEXTO, prender, validarAjustes } from './ajustes.js';
 import { criarAuth } from './auth.js';
 import { MEMBROS_PADRAO, paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
 import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
@@ -24,8 +27,13 @@ const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'obje
 // Id de rota: inteiro positivo de até 15 dígitos; o resto é 404.
 const idValido = (t: string) => /^\d{1,15}$/.test(t) && Number(t) > 0;
 
-export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas> }) {
+export function criarApp(dep: {
+  sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas>;
+  /** Chamadas à DeepSeek no ar agora (o `emUso` do cliente), para o diagnóstico. */
+  deepseekEmUso?: () => number;
+}) {
   const { sql, executor, cfg, rodadas } = dep;
+  const deepseekEmUso = dep.deepseekEmUso ?? (() => 0);
   const app = new Hono();
   const { rotas, exigir, ehOperador } = criarAuth({
     senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro, operadorToken: cfg.operadorToken,
@@ -91,12 +99,6 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
 
   app.use('*', exigir);
 
-  const MAX_CONTEXTO = 20_000;
-  const inteiro = (v: unknown, min: number, max: number, atual: number) => {
-    const n = Math.round(Number(v));
-    return v === '' || v == null || !Number.isFinite(n) ? atual : Math.min(max, Math.max(min, n));
-  };
-
   app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1')));
 
   // 20.000 caracteres acentuados viram até ~240 KB no formulário (UTF-8 + percent-encoding): 512 KB dá folga.
@@ -106,9 +108,9 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     if (contexto.length > MAX_CONTEXTO) return c.text(`O contexto passa de ${MAX_CONTEXTO} caracteres.`, 413);
     const atuais = await lerAjustesRodada(sql);
     await repo.gravarTexto(sql, 'contexto_dono', contexto);
-    await repo.gravarTexto(sql, 'max_itens_rodada', String(inteiro(f.max_itens_rodada, 1, 40, atuais.maxItensRodada)));
-    await repo.gravarTexto(sql, 'max_ideias_debate', String(inteiro(f.max_ideias_debate, 1, 8, atuais.maxIdeiasDebate)));
-    await repo.gravarTexto(sql, 'rodadas_diaria', String(inteiro(f.rodadas_diaria, 1, 6, atuais.rodadasDiaria)));
+    await repo.gravarTexto(sql, 'max_itens_rodada', String(prender('max_itens_rodada', f.max_itens_rodada, atuais.maxItensRodada)));
+    await repo.gravarTexto(sql, 'max_ideias_debate', String(prender('max_ideias_debate', f.max_ideias_debate, atuais.maxIdeiasDebate)));
+    await repo.gravarTexto(sql, 'rodadas_diaria', String(prender('rodadas_diaria', f.rodadas_diaria, atuais.rodadasDiaria)));
     return c.redirect('/ajustes?salvo=1', 303);
   });
 
@@ -240,6 +242,23 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     if (!t || !EFEITOS.includes(efeito as Efeito)) return c.json({ erro: 'texto e efeito (reforca, contesta ou mata) são obrigatórios' }, 400);
     const ok = await registrarResultadoTeste(sql, Number(idIdeia), t, efeito as Efeito);
     return ok ? c.json({ ok: true }) : c.notFound();
+  });
+
+  app.get('/api/diagnostico', async (c) => c.json(await lerDiagnostico(sql, deepseekEmUso())));
+
+  app.get('/api/ajustes', async (c) => c.json(await lerTodosAjustes(sql)));
+  app.put('/api/ajustes', bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.json({ erro: 'corpo grande demais' }, 413) }), async (c) => {
+    const v = validarAjustes(await c.req.json().catch(() => null));
+    if ('erro' in v) return c.json({ erro: v.erro }, 400);
+    await gravarAjustes(sql, v.mudancas);
+    return c.json(await lerTodosAjustes(sql));
+  });
+
+  app.get('/api/precos', async (c) => c.json(await listarPrecos(sql)));
+  app.post('/api/precos', async (c) => {
+    const v = validarPreco(await c.req.json().catch(() => null));
+    if ('erro' in v) return c.json({ erro: v.erro }, 400);
+    return c.json(await gravarPreco(sql, v.preco), 201);
   });
 
   return app;

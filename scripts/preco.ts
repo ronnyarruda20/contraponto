@@ -3,14 +3,16 @@
 import { lerConfig } from '../src/config.js';
 import { conectar } from '../src/db/conexao.js';
 import { migrar } from '../src/db/migrar.js';
+import { gravarPreco, validarPreco } from '../src/db/precos.js';
 
-const [modelo, e, c, s] = process.argv.slice(2);
-if (!modelo || [e, c, s].some((v) => v == null || v.trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0)) {
+const [modelo, entrada, entradaCache, saida] = process.argv.slice(2);
+const v = validarPreco({ modelo, entrada, entradaCache, saida });
+if ('erro' in v) {
   console.error('uso: npm run preco -- <modelo> <usd_entrada> <usd_entrada_cache> <usd_saida>   (preço de pico, tabela cheia, US$/milhão)');
   process.exit(1);
 }
 const sql = conectar(lerConfig().databaseUrl);
 await migrar(sql);
-await sql`INSERT INTO preco (modelo, usd_por_milhao_entrada, usd_por_milhao_entrada_cache, usd_por_milhao_saida) VALUES (${modelo}, ${e}, ${c}, ${s})`;
-console.log(`preço de ${modelo} gravado (preço de pico, tabela cheia): entrada ${e} · cache ${c} · saída ${s} (US$/milhão)`);
+const p = await gravarPreco(sql, v.preco);
+console.log(`preço de ${p.modelo} gravado (preço de pico, tabela cheia): entrada ${p.entrada} · cache ${p.entradaCache} · saída ${p.saida} (US$/milhão)`);
 await sql.end();
