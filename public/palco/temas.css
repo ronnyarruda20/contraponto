@@ -30,9 +30,9 @@
 :root[data-tema="vidro"] .orbe.pensando::after { border-width: 2px; inset: -8px; }
 :root[data-tema="vidro"] .guia { stroke: rgba(255,255,255,.04); }
 :root[data-tema="vidro"] .fundo-voz { background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--cor, #291750) 15%, transparent), transparent 46%); }
-:root[data-tema="vidro"] .fala-atual .autor, :root[data-tema="vidro"] .tela-fala .autor, :root[data-tema="vidro"] .palco-legenda strong { font: italic 400 21px/1.2 var(--serif); letter-spacing: .01em; }
-:root[data-tema="vidro"] .fala-atual p.texto { font-size: 20px; line-height: 1.55; }
-:root[data-tema="vidro"] .fala-atual { border-color: var(--linha); padding: 28px 32px; }
+:root[data-tema="vidro"] .fala-atual .autor, :root[data-tema="vidro"] .tela-fala .autor, :root[data-tema="vidro"] .palco-legenda strong { font: italic 400 19px/1.2 var(--serif); letter-spacing: .01em; }
+:root[data-tema="vidro"] .fala-atual p.texto { font-size: 17px; line-height: 1.6; }
+:root[data-tema="vidro"] .fala-atual { border-color: var(--linha); padding: 22px 26px; }
 :root[data-tema="vidro"] .titulo-sala, :root[data-tema="vidro"] .tela-titulo { font-weight: 400; letter-spacing: -.015em; }
 :root[data-tema="vidro"] .tela-selo { background: transparent; border: 1px solid var(--linha); }
 :root[data-tema="vidro"] .tela.vivo .tela-selo { border-color: transparent; background: linear-gradient(90deg, #3EE6C4, #7FB2FF); }
