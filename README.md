@@ -84,7 +84,7 @@ propõem ideias de negócio às cegas, votam, debatem as cinco melhores ao mesmo
 | Tempo total | 1 min 39 s |
 | Custo total | cerca de US$ 0,04 |
 
-A suíte tem **329 testes** e nenhum deles gasta crédito: o cliente da DeepSeek é testado contra um servidor falso local.
+A suíte tem **353 testes** e nenhum deles gasta crédito: o cliente da DeepSeek é testado contra um servidor falso local.
 
 ---
 
