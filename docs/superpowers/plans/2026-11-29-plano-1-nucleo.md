@@ -25,7 +25,7 @@
 - Login: um usuário; hash bcrypt em `SENHA_HASH_B64` (base64, para o `$` do bcrypt não quebrar o `.env`); cookie `sessao` assinado, `HttpOnly; SameSite=Lax; Secure` (exceto `COOKIE_SEGURO=0` em dev); **5 tentativas erradas por IP por hora**.
 - Custo gravado na hora da fala; sem preço cadastrado → custo nulo e a tela mostra "sem preço".
 - ⛔ Segredos só em `.env` (fora do git). O repo é **público**: nada de domínio, servidor ou dado pessoal em código, teste ou commit. `docs/00-estado.md` nunca é rastreado.
-- **Na máquina do dono (Windows, Git Bash):** antes de qualquer comando, `export PATH="/c/Users/ronny/AppData/Roaming/nvm/v22.14.0:/usr/bin:/mingw64/bin:$PATH"`. Não há `node` global.
+- **Windows sem `node` no PATH (nvm-windows):** antes de qualquer comando, ponha a pasta do Node 22 do nvm no PATH (`export PATH="<pasta-do-nvm>/v22.x:$PATH"` no Git Bash). O caminho exato da máquina do dono está em `docs/00-estado.md`.
 
 ---
 
