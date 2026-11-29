@@ -243,7 +243,7 @@ npm install
 npm run db:dev                 # Postgres 17 em Docker, porta 5433
 cp .env.exemplo .env           # preencha DEEPSEEK_API_KEY e SEGREDO_SESSAO
 npm run senha                  # gera o hash da sua senha para o .env
-npm run preco -- deepseek-flash <entrada> <cache> <saida>   # US$ por milhão de tokens
+npm run preco -- deepseek-flash <entrada> <cache> <saida>   # preço de PICO (tabela cheia), US$/milhão; o app cobra metade fora do pico sozinho
 npm run dev                    # http://localhost:3000
 ```
 
