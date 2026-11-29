@@ -34,7 +34,9 @@ export function lerUso(u: unknown): Uso {
   };
 }
 
-const somar = (a: Uso, b: Uso): Uso => ({
+export const USO_ZERO: Uso = { entrada: 0, entradaCache: 0, saida: 0, raciocinio: 0 };
+
+export const somarUso = (a: Uso, b: Uso): Uso => ({
   entrada: a.entrada + b.entrada,
   entradaCache: a.entradaCache + b.entradaCache,
   saida: a.saida + b.saida,
@@ -95,11 +97,11 @@ export function criarCliente(op: {
     return fila.usar(async () => {
       let pedido = p;
       let dobrou = false;
-      let uso: Uso = { entrada: 0, entradaCache: 0, saida: 0, raciocinio: 0 };
+      let uso: Uso = { ...USO_ZERO };
       for (let t = 1; ; t++) {
         try {
           const r = await umaVez(pedido);
-          uso = somar(uso, r.uso);
+          uso = somarUso(uso, r.uso);
           if ((r.cortada || !r.texto) && !dobrou) {
             dobrou = true;
             pedido = { ...p, maxTokens: p.maxTokens * 2 };

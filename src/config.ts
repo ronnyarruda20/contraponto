@@ -6,6 +6,7 @@ export type Config = {
   porta: number;
   cookieSeguro: boolean;
   modelos: string[];
+  entradaToken: string | null;
 };
 
 const OBRIGATORIAS = ['DATABASE_URL', 'DEEPSEEK_API_KEY', 'SENHA_HASH_B64', 'SEGREDO_SESSAO'] as const;
@@ -15,6 +16,8 @@ export function lerConfig(env: Record<string, string | undefined> = process.env)
   if (faltam.length) throw new Error(`faltam variáveis de ambiente: ${faltam.join(', ')}`);
   const segredo = env.SEGREDO_SESSAO!;
   if (segredo.length < 32) throw new Error('SEGREDO_SESSAO precisa de pelo menos 32 caracteres');
+  const entradaToken = env.ENTRADA_TOKEN?.trim() || null;
+  if (entradaToken && entradaToken.length < 32) throw new Error('ENTRADA_TOKEN precisa de pelo menos 32 caracteres');
   return {
     databaseUrl: env.DATABASE_URL!,
     deepseekApiKey: env.DEEPSEEK_API_KEY!,
@@ -23,5 +26,6 @@ export function lerConfig(env: Record<string, string | undefined> = process.env)
     porta: Number(env.PORTA ?? 3000),
     cookieSeguro: env.COOKIE_SEGURO !== '0',
     modelos: (env.MODELOS ?? 'deepseek-flash,deepseek-v4-pro').split(',').map((s) => s.trim()).filter(Boolean),
+    entradaToken,
   };
 }

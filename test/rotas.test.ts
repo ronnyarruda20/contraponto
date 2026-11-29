@@ -3,20 +3,26 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Config } from '../src/config.js';
 import type { Sql } from '../src/db/conexao.js';
 import * as repo from '../src/db/repositorio.js';
+import { criarRodadas } from '../src/rodada/rodada.js';
 import { criarExecutor } from '../src/sala/executor.js';
 import { criarApp } from '../src/web/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
+import { clienteRodada } from './ajuda/clienteRodada.js';
 
 let sql: Sql;
 let app: ReturnType<typeof criarApp>;
+let rodadas: ReturnType<typeof criarRodadas>;
 let cookie = '';
-const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'] };
+const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40) };
 
 beforeAll(async () => {
   sql = await bancoDeTeste();
   let n = 0;
   const executor = criarExecutor({ sql, cliente: { chamar: async () => ({ texto: `fala ${++n} ${'q'.repeat(n * 4)}`, uso: { entrada: 1, entradaCache: 0, saida: 1, raciocinio: 0 }, cortada: false }) } });
-  app = criarApp({ sql, executor, cfg });
+  const cli = clienteRodada();
+  const executorRodada = criarExecutor({ sql, cliente: cli });
+  rodadas = criarRodadas({ sql, cliente: cli, executor: executorRodada, modelos: { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' } });
+  app = criarApp({ sql, executor, cfg, rodadas });
   const r = await app.request('/entrar', { method: 'POST', body: new URLSearchParams({ senha: 'certa' }) });
   cookie = r.headers.get('set-cookie')!.split(';')[0];
 });
@@ -69,5 +75,60 @@ describe('rotas', () => {
 
   it('sem sessão a API dá 401', async () => {
     expect((await app.request('/api/salas/1/iniciar', { method: 'POST' })).status).toBe(401);
+  });
+});
+
+describe('entrada e rodada (token)', () => {
+  const comToken = (init: RequestInit = {}) => ({ ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${'e'.repeat(40)}`, ...(init.headers as object) } });
+
+  it('sem token: 401; token certo grava itens e dispara a rodada uma vez por dia', async () => {
+    const corpo = JSON.stringify({ origem: 'coletor', itens: [{ id_origem: 'x1', titulo: 'Sinal', fonte: 'hn', tema: 'dinheiro' }] });
+    expect((await app.request('/api/entrada/itens', { method: 'POST', body: corpo })).status).toBe(401);
+    const e = await app.request('/api/entrada/itens', comToken({ method: 'POST', body: corpo }));
+    expect(await e.json()).toEqual({ recebidos: 1, novos: 1 });
+    const r1 = await app.request('/api/rodadas/diaria', comToken({ method: 'POST' }));
+    expect(r1.status).toBe(202);
+    // A rodada roda em segundo plano: esperar antes de o arquivo fechar o banco.
+    await rodadas.aguardar((await r1.json()).id);
+    const r2 = await app.request('/api/rodadas/diaria', comToken({ method: 'POST' }));
+    expect(r2.status).toBe(200);
+    expect((await r2.json()).nova).toBe(false);
+    expect((await app.request('/api/rodadas/ultima', comToken())).status).toBe(200);
+  });
+
+  it('lote acima de 8 MB: 413', async () => {
+    const corpo = JSON.stringify({ origem: 'coletor', itens: [{ id_origem: 'grande', titulo: 'x', resumo: 'y'.repeat(8 * 1024 * 1024 + 10) }] });
+    const r = await app.request('/api/entrada/itens', comToken({ method: 'POST', body: corpo }));
+    expect(r.status).toBe(413);
+    expect(await r.json()).toEqual({ erro: 'lote grande demais' });
+  });
+
+  it('bearer errado: 401; sem ENTRADA_TOKEN configurado: 503', async () => {
+    const errado = { headers: { authorization: 'Bearer errado' } };
+    expect((await app.request('/api/entrada/itens', { method: 'POST', body: '{}', ...errado })).status).toBe(401);
+    expect((await app.request('/api/rodadas/ultima', errado)).status).toBe(401);
+    const semToken = criarApp({ sql, executor: criarExecutor({ sql, cliente: clienteRodada() }), cfg: { ...cfg, entradaToken: null }, rodadas });
+    expect((await semToken.request('/api/entrada/itens', { method: 'POST', body: '{}', headers: errado.headers })).status).toBe(503);
+    expect((await semToken.request('/api/rodadas/ultima', errado)).status).toBe(503);
+  });
+
+  it('lote inválido: 400 com o motivo', async () => {
+    const r = await app.request('/api/entrada/itens', comToken({ method: 'POST', body: JSON.stringify({ origem: 'X Y', itens: [] }) }));
+    expect(r.status).toBe(400);
+    expect((await r.json()).erro).toMatch(/origem/);
+  });
+
+  it('resultado de teste exige sessão e efeito válido', async () => {
+    const [{ id }] = await sql`INSERT INTO ideia (titulo, descricao) VALUES ('I', 'd') RETURNING id`;
+    const corpo = JSON.stringify({ texto: 'conversei com 5, 2 pagariam', efeito: 'reforca' });
+    expect((await app.request(`/api/ideias/${id}/resultado`, { method: 'POST', body: corpo, headers: { 'content-type': 'application/json' } })).status).toBe(401);
+    const ok = await app.request(`/api/ideias/${id}/resultado`, comSessao({ method: 'POST', body: corpo, headers: { 'content-type': 'application/json' } }));
+    expect(ok.status).toBe(200);
+    const ruim = await app.request(`/api/ideias/${id}/resultado`, comSessao({ method: 'POST', body: JSON.stringify({ texto: 'x', efeito: 'explode' }), headers: { 'content-type': 'application/json' } }));
+    expect(ruim.status).toBe(400);
+    expect((await app.request('/api/ideias/999999/resultado', comSessao({ method: 'POST', body: corpo, headers: { 'content-type': 'application/json' } }))).status).toBe(404);
+    for (const ruim of ['abc', '1e3', '-1', '99999999999999999999']) {
+      expect((await app.request(`/api/ideias/${ruim}/resultado`, comSessao({ method: 'POST', body: corpo, headers: { 'content-type': 'application/json' } }))).status).toBe(404);
+    }
   });
 });

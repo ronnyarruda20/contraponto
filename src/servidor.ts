@@ -4,6 +4,7 @@ import { conectar } from './db/conexao.js';
 import { migrar } from './db/migrar.js';
 import { lerAjustes, pausarRodando } from './db/repositorio.js';
 import { criarCliente } from './deepseek/cliente.js';
+import { criarRodadas } from './rodada/rodada.js';
 import { criarExecutor } from './sala/executor.js';
 import { criarApp } from './web/app.js';
 
@@ -19,7 +20,14 @@ setInterval(async () => { maxParalelo = (await lerAjustes(sql).catch(() => ({ ma
 
 const cliente = criarCliente({ chave: cfg.deepseekApiKey, limite: () => maxParalelo });
 const executor = criarExecutor({ sql, cliente });
-const app = criarApp({ sql, executor, cfg });
+const rodadas = criarRodadas({
+  sql, cliente, executor,
+  modelos: { rapido: cfg.modelos[0], forte: cfg.modelos[1] ?? cfg.modelos[0] },
+});
+const presas = await rodadas.recuperar();
+if (presas) console.log(`${presas} rodada(s) marcadas como falhou (o app reiniciou)`);
+if (!cfg.entradaToken) console.log('ENTRADA_TOKEN vazio: entrada de itens e rodada diária desligadas');
+const app = criarApp({ sql, executor, cfg, rodadas });
 
 const servidor = serve({ fetch: app.fetch, port: cfg.porta }, (i) => console.log(`Contraponto em http://localhost:${i.port}`));
 

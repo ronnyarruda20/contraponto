@@ -2,7 +2,7 @@ import type { Sql } from '../db/conexao.js';
 import * as repo from '../db/repositorio.js';
 import type { EstadoSala, FalaRegistro } from '../db/repositorio.js';
 import { ErroDeepSeek, type Pedido, type Resposta } from '../deepseek/cliente.js';
-import { custoUsd } from '../deepseek/custo.js';
+import { custoUsd, fatorHorario } from '../deepseek/custo.js';
 import { emEco } from '../motor/eco.js';
 import { escolherSufixo, MAX_TOKENS, montarPrompt } from '../motor/prompt.js';
 import { chamadoPendente, proximoRodizio } from '../motor/turno.js';
@@ -23,8 +23,9 @@ const AVISO: Record<string, string> = {
   vazia: 'a DeepSeek devolveu resposta vazia',
 };
 
-export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Promise<Resposta> } }) {
+export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Promise<Resposta> }; agora?: () => Date }) {
   const { sql, cliente } = dep;
+  const agora = dep.agora ?? (() => new Date());
   const ouvintes = new Map<number, Set<(e: Evento) => void>>();
   const lacos = new Map<number, Promise<void>>();
 
@@ -68,7 +69,7 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
     try {
       const r = await cliente.chamar({
         modelo: m.modelo,
-        mensagens: montarPrompt(m, s.assuntos, fio, sufixo, s.membros.map((x) => x.nome)),
+        mensagens: montarPrompt(m, s.assuntos, fio, sufixo, s.membros.map((x) => x.nome), (await repo.lerTexto(sql, 'contexto_dono')) || null),
         raciocinio: m.raciocinio,
         temperatura: m.temperatura,
         // Com raciocínio, o pensamento entra no max_tokens: folga de 8x (só se paga o que for usado).
@@ -78,7 +79,7 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
         ...base, texto: r.texto, uso: r.uso,
         estado: r.cortada ? 'cortada' : 'ok',
         motivo: r.cortada ? 'cortou mesmo com o dobro de max_tokens' : null,
-        custoUsd: custoUsd(r.uso, await repo.precoVigente(sql, m.modelo)),
+        custoUsd: custoUsd(r.uso, await repo.precoVigente(sql, m.modelo), fatorHorario(agora())),
       });
     } catch (e) {
       const motivo = e instanceof ErroDeepSeek ? AVISO[e.motivo] : `erro inesperado: ${(e as Error).message}`;

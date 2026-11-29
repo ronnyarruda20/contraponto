@@ -31,6 +31,13 @@ describe('repositório', () => {
     expect(resumo).toMatchObject({ falas: 2, custoUsd: 0.00012 });
   });
 
+  it('lê e grava textos de ajuste', async () => {
+    expect(await repo.lerTexto(sql, 'contexto_dono')).toBe('');
+    await repo.gravarTexto(sql, 'contexto_dono', 'sou dev Java sênior');
+    expect(await repo.lerTexto(sql, 'contexto_dono')).toBe('sou dev Java sênior');
+    expect(await repo.lerTexto(sql, 'nao_existe')).toBe('');
+  });
+
   it('estado, mais uma rodada, recuperação e ajustes', async () => {
     const id = await repo.criarSala(sql, { titulo: 'E', rodadas: 1, assuntos: [{ titulo: 'A', texto: 'a' }], membros: [membro('Um')] });
     await repo.mudarEstado(sql, id, 'rodando');

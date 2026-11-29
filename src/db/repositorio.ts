@@ -130,3 +130,12 @@ export async function pausarRodando(sql: Sql): Promise<number> {
   const r = await sql`UPDATE sala SET estado = 'pausada', motivo_pausa = 'o app reiniciou no meio da conversa' WHERE estado = 'rodando'`;
   return r.count;
 }
+
+export async function lerTexto(sql: Sql, chave: string): Promise<string> {
+  const [l] = await sql`SELECT valor FROM ajuste WHERE chave = ${chave}`;
+  return l ? String(l.valor) : '';
+}
+
+export async function gravarTexto(sql: Sql, chave: string, valor: string): Promise<void> {
+  await sql`INSERT INTO ajuste (chave, valor) VALUES (${chave}, ${valor}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;
+}

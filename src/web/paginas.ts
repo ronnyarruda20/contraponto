@@ -1,22 +1,11 @@
+import type { ResumoRodada } from '../db/rodadas.js';
 import type { ResumoSala, SalaCompleta } from '../db/repositorio.js';
-import { html, type Html } from './html.js';
+import { html } from './html.js';
+import { dinheiro, layout, topo } from './layout.js';
+import { cartaoRodadas } from './relatorio.js';
 
 const CORES = ['#FFB547', '#3EE6C4', '#FF6FA8', '#7FB2FF', '#C9F06B', '#FF9B5C'];
 export const corDaVoz = (ordem: number) => CORES[ordem % CORES.length];
-
-function layout(titulo: string, corpo: Html, scripts: Html | '' = ''): string {
-  return String(html`<!doctype html>
-<html lang="pt-BR">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${titulo} · Contraponto</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Geist+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="/palco.css">
-</head>
-<body>${corpo}${scripts}</body>
-</html>`);
-}
 
 export function paginaEntrar(erro: boolean): string {
   return layout('Entrar', html`
@@ -30,19 +19,17 @@ export function paginaEntrar(erro: boolean): string {
 </main>`);
 }
 
-const DINHEIRO = (v: number | null) => (v == null ? 'sem preço' : `US$ ${v.toFixed(4).replace('.', ',')}`);
-
 const MEMBROS_PADRAO = [
   { nome: 'Cética', papel: 'Cliente desconfiada que precisa ser convencida com número', personalidade: 'Desconfia de tudo e pede prova e número.' },
   { nome: 'Pragmático', papel: 'Consultor financeiro de pequenas empresas', personalidade: 'Pergunta quanto custa, quanto demora e qual o primeiro passo.' },
   { nome: 'Provocadora', papel: 'Estrategista de marketing', personalidade: 'Faz a pergunta incômoda que ninguém fez.' },
 ];
 
-export function paginaInicio(salas: ResumoSala[], modelos: string[], rodadasPadrao: number): string {
+export function paginaInicio(salas: ResumoSala[], modelos: string[], rodadasPadrao: number, rodadas: ResumoRodada[] = []): string {
   const opcoes = (sel: string) => modelos.map((m) => html`<option ${m === sel ? html`selected` : ''}>${m}</option>`);
   return layout('Salas', html`
-<header class="topo"><span class="marca">contraponto</span>
-  <form method="post" action="/sair"><button class="botao-fantasma">Sair</button></form></header>
+${topo('salas')}
+<div class="faixa">${cartaoRodadas(rodadas)}</div>
 <main class="duas">
   <section>
     <h2>Salas</h2>
@@ -50,7 +37,7 @@ export function paginaInicio(salas: ResumoSala[], modelos: string[], rodadasPadr
     <ul class="lista">${salas.map((s) => html`
       <li><a class="vidro item" href="/salas/${s.id}">
         <span>${s.titulo}</span>
-        <span class="mono mudo">${s.estado} · ${s.falas} falas · ${DINHEIRO(s.custoUsd)}</span></a></li>`)}</ul>
+        <span class="mono mudo">${s.estado} · ${s.falas} falas · ${dinheiro(s.custoUsd)}</span></a></li>`)}</ul>
   </section>
   <section>
     <h2>Nova sala</h2>

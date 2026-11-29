@@ -1,18 +1,25 @@
 import { serveStatic } from '@hono/node-server/serve-static';
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
+import { grafoAcervo, lerAjustesRodada, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
 import * as repo from '../db/repositorio.js';
+import { resumoRodadas } from '../db/rodadas.js';
+import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import type { Comprimento } from '../motor/prompt.js';
+import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
 import { criarAuth } from './auth.js';
 import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
+import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
+import { exigirToken } from './token.js';
 
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
 
-export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
-  const { sql, executor, cfg } = dep;
+export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas> }) {
+  const { sql, executor, cfg, rodadas } = dep;
   const app = new Hono();
   const { rotas, exigir } = criarAuth({ senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro });
 
@@ -24,6 +31,11 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
   });
   app.use('/palco.css', serveStatic({ root: './public' }));
   app.use('/sala.js', serveStatic({ root: './public' }));
+  app.use('/acervo.js', serveStatic({ root: './public' }));
+  app.use('/vendor/cytoscape.min.js', serveStatic({
+    root: './node_modules/cytoscape/dist',
+    rewriteRequestPath: (p) => p.replace(/^\/vendor/, ''),
+  }));
   app.get('/entrar', (c) => c.html(paginaEntrar(c.req.query('erro') === '1')));
   app.route('/', rotas);
 
@@ -37,9 +49,62 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
     }
   });
 
+  const token: MiddlewareHandler = cfg.entradaToken
+    ? exigirToken(cfg.entradaToken)
+    : async (c) => c.json({ erro: 'entrada desligada: defina ENTRADA_TOKEN' }, 503);
+  app.use('/api/entrada/*', token);
+  app.use('/api/rodadas/*', token);
+  app.use('/api/entrada/itens', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ erro: 'lote grande demais' }, 413) }));
+
+  app.post('/api/entrada/itens', async (c) => {
+    const v = validarEntrada(await c.req.json().catch(() => null));
+    if ('erro' in v) return c.json({ erro: v.erro }, 400);
+    return c.json(await gravarItens(sql, v.origem, v.itens));
+  });
+
+  app.post('/api/rodadas/diaria', async (c) => {
+    const { rodada, nova } = await rodadas.diaria();
+    return c.json({ ...rodada, nova }, nova ? 202 : 200);
+  });
+
+  app.get('/api/rodadas/ultima', async (c) => {
+    const r = await rodadas.ultima();
+    return r ? c.json(r) : c.json({ erro: 'nenhuma rodada ainda' }, 404);
+  });
+
   app.use('*', exigir);
 
-  app.get('/', async (c) => c.html(paginaInicio(await repo.listarSalas(sql), cfg.modelos, (await repo.lerAjustes(sql)).rodadasPadrao)));
+  const MAX_CONTEXTO = 20_000;
+  const inteiro = (v: unknown, min: number, max: number, atual: number) => {
+    const n = Math.round(Number(v));
+    return v === '' || v == null || !Number.isFinite(n) ? atual : Math.min(max, Math.max(min, n));
+  };
+
+  app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1')));
+
+  app.post('/ajustes', async (c) => {
+    const f = await c.req.parseBody();
+    const contexto = String(f.contexto_dono ?? '').trim();
+    if (contexto.length > MAX_CONTEXTO) return c.text(`O contexto passa de ${MAX_CONTEXTO} caracteres.`, 413);
+    const atuais = await lerAjustesRodada(sql);
+    await repo.gravarTexto(sql, 'contexto_dono', contexto);
+    await repo.gravarTexto(sql, 'max_itens_rodada', String(inteiro(f.max_itens_rodada, 1, 40, atuais.maxItensRodada)));
+    await repo.gravarTexto(sql, 'max_ideias_debate', String(inteiro(f.max_ideias_debate, 1, 8, atuais.maxIdeiasDebate)));
+    await repo.gravarTexto(sql, 'rodadas_diaria', String(inteiro(f.rodadas_diaria, 1, 6, atuais.rodadasDiaria)));
+    return c.redirect('/ajustes?salvo=1', 303);
+  });
+
+  app.get('/acervo', (c) => c.html(paginaAcervo()));
+  app.get('/api/acervo', async (c) => c.json(await grafoAcervo(sql)));
+  app.get('/api/ideias/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isSafeInteger(id) || id <= 0) return c.notFound();
+    const i = await lerIdeia(sql, id);
+    return i ? c.json(i) : c.notFound();
+  });
+
+  app.get('/', async (c) =>
+    c.html(paginaInicio(await repo.listarSalas(sql), cfg.modelos, (await repo.lerAjustes(sql)).rodadasPadrao, await resumoRodadas(sql, 7))));
 
   app.post('/salas', async (c) => {
     const f = await c.req.parseBody({ all: true });
@@ -120,6 +185,17 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
     if (!s || !s.membros.some((m) => m.id === Number(salaMembroId))) return c.notFound();
     await executor.pular(id, Number(salaMembroId));
     return c.json({ ok: true });
+  });
+
+  const EFEITOS: Efeito[] = ['reforca', 'contesta', 'mata'];
+  app.post('/api/ideias/:id/resultado', async (c) => {
+    const idIdeia = c.req.param('id');
+    if (!/^\d{1,18}$/.test(idIdeia)) return c.notFound();
+    const { texto, efeito } = await c.req.json<{ texto?: string; efeito?: string }>().catch(() => ({}) as { texto?: string; efeito?: string });
+    const t = String(texto ?? '').trim().slice(0, 2000);
+    if (!t || !EFEITOS.includes(efeito as Efeito)) return c.json({ erro: 'texto e efeito (reforca, contesta ou mata) são obrigatórios' }, 400);
+    const ok = await registrarResultadoTeste(sql, Number(idIdeia), t, efeito as Efeito);
+    return ok ? c.json({ ok: true }) : c.notFound();
   });
 
   return app;

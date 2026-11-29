@@ -30,13 +30,23 @@ async function novaSala(rodadas = 2, nomes = ['Um', 'Dois']) {
 }
 
 describe('executor', () => {
+  it('fora do pico grava metade do custo', async () => {
+    await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;
+    const id = await novaSala(1);
+    const cli = clienteFalso(() => ({ texto: 'começo pelo preço anual', uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli, agora: () => new Date(Date.UTC(2026, 10, 30, 5, 0)) });
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const falas = await repo.listarFalas(sql, id);
+    expect(falas[0].custoUsd).toBeCloseTo((10 * 1 + 5 * 2) / 1e6 / 2, 12);
+  });
   it('roda N rodadas em ordem, grava custo e pausa ao fim', async () => {
     await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;
     const id = await novaSala(2);
     // Frases sem palavras em comum: o anti-eco não pode disparar neste teste.
     const FRASES = ['começo pelo preço anual', 'churn mensal decide tudo', 'ninguém pediu desconto', 'testem cinco clientes primeiro'];
     const cli = clienteFalso((_p, n) => ({ texto: FRASES[n - 1], uso, cortada: false }));
-    const ex = criarExecutor({ sql, cliente: cli });
+    const ex = criarExecutor({ sql, cliente: cli, agora: () => new Date(Date.UTC(2026, 10, 30, 2, 0)) });
     const eventos: Evento[] = [];
     ex.ouvir(id, (e) => eventos.push(e));
     await ex.iniciar(id);
