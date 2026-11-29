@@ -275,6 +275,8 @@ export function criarRodadas(dep: {
           UPDATE rodada SET estado = 'falhou', motivo = 'o app reiniciou no meio da rodada', concluida_em = now()
           WHERE estado IN ('triando', 'divergindo', 'debatendo', 'convergindo') RETURNING id`;
         if (presas.length) await tx`UPDATE rodada_fio SET estado = 'falhou' WHERE estado = 'debatendo' AND rodada_id IN ${tx(presas.map((p) => p.id))}`;
+        // Rodadas que já tinham falhado antes desta versão e deixaram fio debatendo para trás.
+        await tx`UPDATE rodada_fio SET estado = 'falhou' WHERE estado = 'debatendo' AND rodada_id IN (SELECT id FROM rodada WHERE estado = 'falhou')`;
         return presas.length;
       });
     },

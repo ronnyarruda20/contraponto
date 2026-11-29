@@ -7,9 +7,9 @@ export type ItemEntrada = {
 
 const MAX_ITENS = 2000;
 // Postgres text recusa NUL; sem tirar, o lote inteiro falha e o coletor reenvia o mesmo lote para sempre.
-export const corta = (v: unknown, n: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\u0000/g, '').trim().slice(0, n) : '');
+export const corta = (v: unknown, n: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\u0000/g, '').trim().slice(0, n).toWellFormed() : '');
 // Campos que vão numa linha só dentro dos prompts.
-export const umaLinha = (v: unknown, n: number) => corta(v, n * 4).replace(/[\r\n]+/g, ' ').trim().slice(0, n);
+export const umaLinha = (v: unknown, n: number) => corta(v, n * 4).replace(/[\r\n]+/g, ' ').trim().slice(0, n).toWellFormed();
 
 export function linkSeguro(v: unknown): string | null {
   if (typeof v !== 'string') return null;

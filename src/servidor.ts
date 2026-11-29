@@ -26,6 +26,7 @@ const rodadas = criarRodadas({
 });
 const presas = await rodadas.recuperar();
 if (presas) console.log(`${presas} rodada(s) marcadas como falhou (o app reiniciou)`);
+if (cfg.deepseekUrl) { const u = new URL(cfg.deepseekUrl); console.log(`DEEPSEEK_URL ativo: ${u.protocol}//${u.host}`); }
 if (!cfg.entradaToken) console.log('ENTRADA_TOKEN vazio: entrada de itens e rodada diária desligadas');
 const app = criarApp({ sql, executor, cfg, rodadas });
 

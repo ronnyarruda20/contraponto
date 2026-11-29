@@ -113,8 +113,12 @@ describe('rodada diária', () => {
 
   it('recuperar marca como falhou o que ficou no meio', async () => {
     await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-05', 'debatendo')`;
+    // Rodada que falhou antes desta versão e deixou um fio debatendo para trás.
+    const [{ id: antiga }] = await sql`INSERT INTO rodada (dia, estado, motivo) VALUES ('2026-11-30', 'falhou', 'antiga') RETURNING id`;
+    await sql`INSERT INTO rodada_fio (rodada_id, chave, titulo, votos, estado) VALUES (${antiga}, 'c1', 'Presa', 1, 'debatendo')`;
     const r = montar(clienteRodada(), '2026-12-05');
     expect(await r.recuperar()).toBe(1);
+    expect((await sql`SELECT estado FROM rodada_fio WHERE rodada_id = ${antiga}`)[0].estado).toBe('falhou');
     expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/reiniciou/) });
   });
 
@@ -243,6 +247,22 @@ describe('rodada diária', () => {
     expect((await sql`SELECT count(*)::int n FROM ideia`)[0].n).toBe(antes);
     expect(u.relatorio!.descartes.join(' ')).toMatch(/título repetido/);
     expect(u.relatorio!.contagens.nasceram).toBe(0);
+  });
+
+  it('falha enquanto os fios debatem (disparar): a rodada e os fios falham juntos', async () => {
+    await chegam('g1', 'g2');
+    const cli = clienteRodada();
+    const real = criarExecutor({ sql, cliente: cli });
+    const quebrado = { ...real, ocioso: () => Promise.reject(new Error('quebrou no debate')) };
+    const r = criarRodadas({ sql, cliente: cli, executor: quebrado, modelos, agora: () => new Date('2026-12-15T12:00:00Z') });
+    const { rodada } = await r.diaria();
+    await r.aguardar(rodada.id);
+    const u = (await r.ultima())!;
+    expect(u).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/quebrou/) });
+    expect(u.fios.length).toBeGreaterThan(0);
+    expect(u.fios.map((f) => f.estado)).toEqual(u.fios.map(() => 'falhou'));
+    // As salas abertas seguem rodando: espera todas terminarem antes de o arquivo fechar o banco.
+    for (const f of u.fios) await real.ocioso(f.salaId!);
   });
 
   // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.

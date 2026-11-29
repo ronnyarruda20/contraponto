@@ -48,7 +48,9 @@ function desenharResumo(m, agora) {
     const retrato = cartao('último retrato', minutosAtras(c.recebidoEm, agora), c.atrasado ? atraso : null);
     cartoes.push(saude, falha, cartao('itens 24 h no coletor', n(c.itens24h)), retrato);
   }
-  cartoes.push(cartao('chegaram ao Contraponto', n(m.entrada.total), el('span', 'mono mudo', `${n(m.entrada.ultimas24h)} nas últimas 24 h`)));
+  const chegada = cartao('chegaram ao Contraponto', n(m.entrada.total), el('span', 'mono mudo', `${n(m.entrada.ultimas24h)} nas últimas 24 h`));
+  chegada.append(el('span', 'mono mudo', m.entrada.ultimoRecebidoEm ? 'último ' + minutosAtras(m.entrada.ultimoRecebidoEm, agora) : 'nenhum ainda'));
+  cartoes.push(chegada);
   caixa.replaceChildren(...cartoes);
 }
 
@@ -145,13 +147,19 @@ let timer = null;
 let emVoo = false;
 let saindo = false; // 401: o navegador está indo para o login, nada de nova consulta
 
+// Só escreve quando muda: reescrever o mesmo texto numa região viva faz o leitor de tela repetir o aviso.
+function escrever(seletor, texto) {
+  const e = $(seletor);
+  if (e.textContent !== texto) e.textContent = texto;
+}
+
 function avisar(texto) {
-  $('#monitor-aviso').textContent = texto;
-  $('#monitor-sem-contato').textContent = '';
+  escrever('#monitor-aviso', texto);
+  escrever('#monitor-sem-contato', '');
 }
 
 function avisarFalha() {
-  $('#monitor-sem-contato').textContent = ultimoContato ? 'sem contato com o servidor desde ' + hhmm(ultimoContato) : 'sem contato com o servidor';
+  escrever('#monitor-sem-contato', ultimoContato ? 'sem contato com o servidor desde ' + hhmm(ultimoContato) : 'sem contato com o servidor');
 }
 
 /** Devolve o retrato, ou null quando a sessão expirou. Lança em falha de rede, de tempo ou de formato. */

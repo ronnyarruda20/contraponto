@@ -2,7 +2,6 @@ import type { Sql } from '../db/conexao.js';
 import { ESTADOS, type EstadoIdeia, type IdeiaAberta } from '../db/acervo.js';
 import type { Mensagem } from '../deepseek/cliente.js';
 import { descreverCandidatas, descreverFios, descreverNotas, type Candidata, type Fio, type NotaMembro } from './brainstorm.js';
-import { palavras } from '../motor/eco.js';
 import { descreverAcervo, descreverItens, type ItemDia } from './texto.js';
 
 export type Operacao =
@@ -57,8 +56,9 @@ export function montarCurador(op: {
 
 const texto = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
 
-/** Título sem caixa, acento, pontuação e palavras de até 2 letras: dois títulos de mesmo texto normalizado são a mesma ideia. */
-const normalizarTitulo = (t: string) => [...palavras(t)].join(' ');
+/** Título sem caixa, acento e pontuação, mas com TODAS as palavras em ordem ("para RH" e "para TI" são ideias diferentes). */
+const normalizarTitulo = (t: string) =>
+  t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter(Boolean).join(' ');
 
 export function validarCurador(dados: unknown, ideias: Map<number, EstadoIdeia>, itens: Set<number>, titulosAbertos: string[] = []): SaidaCurador {
   const d = dados as Record<string, unknown>;

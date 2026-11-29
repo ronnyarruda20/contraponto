@@ -36,6 +36,7 @@ describe('lerConfig', () => {
     expect(lerConfig({ ...base, DEEPSEEK_URL: '  http://localhost:9000/chat \n' }).deepseekUrl).toBe('http://localhost:9000/chat');
     expect(lerConfig({ ...base, DEEPSEEK_URL: '   ' }).deepseekUrl).toBeNull();
     expect(() => lerConfig({ ...base, DEEPSEEK_URL: 'ftp://x' })).toThrow(/DEEPSEEK_URL/);
+    expect(() => lerConfig({ ...base, DEEPSEEK_URL: 'http://' })).toThrow(/DEEPSEEK_URL/);
   });
 
   it('ENTRADA_TOKEN é opcional, mas curto é recusado', () => {

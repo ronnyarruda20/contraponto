@@ -20,7 +20,11 @@ export function lerConfig(env: Record<string, string | undefined> = process.env)
   const entradaToken = env.ENTRADA_TOKEN?.trim() || null;
   if (entradaToken && entradaToken.length < 32) throw new Error('ENTRADA_TOKEN precisa de pelo menos 32 caracteres');
   const deepseekUrl = env.DEEPSEEK_URL?.trim() || null;
-  if (deepseekUrl && !/^https?:\/\//.test(deepseekUrl)) throw new Error('DEEPSEEK_URL precisa começar com http:// ou https://');
+  if (deepseekUrl) {
+    let ok = /^https?:\/\//.test(deepseekUrl);
+    if (ok) { try { ok = !!new URL(deepseekUrl).hostname; } catch { ok = false; } }
+    if (!ok) throw new Error('DEEPSEEK_URL precisa ser uma URL http:// ou https:// com endereço');
+  }
   return {
     databaseUrl: env.DATABASE_URL!,
     deepseekApiKey: env.DEEPSEEK_API_KEY!,

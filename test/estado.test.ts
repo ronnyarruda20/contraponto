@@ -51,6 +51,15 @@ describe('validarEstado', () => {
   });
 });
 
+describe('surrogate solto no nome', () => {
+  it('nomes que só diferem num surrogate solto não derrubam a gravação', async () => {
+    const v = valido({ origem: 'surr', fontes: [fonte('feed\ud83d'), fonte('feed\ude00')] });
+    expect(v.fontes.every((f) => f.fonte.isWellFormed())).toBe(true);
+    expect(v.fontes).toHaveLength(1);
+    await expect(gravarEstado(sql, v)).resolves.toEqual({ fontes: 1 });
+  });
+});
+
 describe('gravarEstado', () => {
   it('grava; novo retrato da mesma origem remove as fontes que saíram; outra origem não é tocada', async () => {
     expect(await gravarEstado(sql, valido({ origem: 'coletor', total_itens: 10, itens_24h: 4, fontes: [fonte('a'), fonte('b'), fonte('c')] }))).toEqual({ fontes: 3 });
