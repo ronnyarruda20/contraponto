@@ -111,3 +111,26 @@ Quando o proxy reverso roda em outro projeto Docker do mesmo servidor, use a var
    Validar a configuração do proxy antes de recarregar: uma config inválida derruba tudo o que ele serve.
 5. Preços: o script recebe o preço de **pico** (tabela cheia); fora do pico o app cobra metade.
    No contêiner: `docker exec contraponto-app node dist/scripts/preco.js <modelo> <entrada> <cache> <saida>`.
+
+## Deploy automático (push na `main`)
+
+`.github/workflows/deploy.yml`: a cada push na `main`, roda os testes (com um Postgres do próprio Actions),
+constrói a imagem, publica em `ghcr.io/<dono>/contraponto:<sha>` e chama a VPS. A VPS não compila nada.
+
+Na VPS, uma chave SSH só de deploy fica presa a um script no `authorized_keys`:
+
+```
+command="/opt/contraponto/atualizar.sh",restrict ssh-ed25519 AAAA... contraponto-deploy
+```
+
+Essa chave não abre shell: o único "comando" que ela manda é o SHA do commit. O `deploy/atualizar.sh` baixa a
+imagem daquela versão, troca a etiqueta `contraponto:local`, recria só o app e espera a `/saude` por até 2 minutos.
+Se não ficar saudável, volta sozinho para a imagem anterior e o job falha. A versão no ar fica em
+`/opt/contraponto/versao-no-ar`.
+
+Segredos do repositório (Settings → Secrets → Actions): `VPS_CHAVE` (chave privada de deploy), `VPS_HOST` e
+`VPS_KNOWN_HOSTS` (saída do `ssh-keyscan` do servidor). A imagem no GHCR precisa ser pública, ou a VPS precisa de
+`docker login ghcr.io`.
+
+⚠️ A volta para a imagem anterior não desfaz migração de banco: migrações novas precisam continuar compatíveis com o
+código anterior (acrescentar coluna ou tabela, nunca apagar no mesmo deploy).
