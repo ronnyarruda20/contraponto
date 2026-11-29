@@ -104,6 +104,8 @@ export function criarRodadas(dep: {
     });
     const itemDoDia = new Map(doDia.map((i) => [i.id, i]));
     const acervo = await ideiasAbertas(sql, 20);
+    // O acervo dos prompts traz só 20 ideias; a conferência de título repetido olha todas as abertas.
+    const titulosAbertos = (await sql`SELECT titulo FROM ideia WHERE estado <> 'morta'`).map((l) => l.titulo as string);
     const membros = membrosRodada(modelos.rapido);
     const dia = diaSaoPaulo(agora());
     const textoItens = descreverItens(doDia);
@@ -204,7 +206,7 @@ export function criarRodadas(dep: {
         cliente,
         { modelo: modelos.forte, raciocinio: true, maxTokens: 16_000,
           mensagens: montarCurador({ fios, notas, candidatas: debatidas, itens: doDia, acervo, contexto: ajustes.contextoDono, sufixo: sufCur }) },
-        (d) => validarCurador(d, new Map(acervo.map((i) => [i.id, i.estado])), idsDoDia),
+        (d) => validarCurador(d, new Map(acervo.map((i) => [i.id, i.estado])), idsDoDia, titulosAbertos),
       );
     } catch (e) {
       if (e instanceof ErroJSON) await marcar(id, { custo_curador: await custo(e.uso, modelos.forte) });
@@ -218,10 +220,18 @@ export function criarRodadas(dep: {
     });
   }
 
+  /** A rodada e os fios que ainda debatiam falham juntos: nada fica "debatendo" para sempre. */
+  async function marcarFalhou(id: number, motivo: string) {
+    await sql.begin(async (tx) => {
+      await tx`UPDATE rodada SET estado = 'falhou', motivo = ${motivo}, concluida_em = now() WHERE id = ${id}`;
+      await tx`UPDATE rodada_fio SET estado = 'falhou' WHERE rodada_id = ${id} AND estado = 'debatendo'`;
+    });
+  }
+
   function disparar(id: number) {
     const p = processar(id)
       .then(() => {})
-      .catch((e) => marcar(id, { estado: 'falhou', motivo: String((e as Error).message).slice(0, 500), concluida_em: new Date() }).then(() => {}))
+      .catch((e) => marcarFalhou(id, String((e as Error).message).slice(0, 500)))
       // Último recurso: se até gravar a falha der erro, a tarefa de fundo não pode rejeitar solta (o Node derrubaria o app).
       .catch((e) => console.error(`Rodada ${id}: não consegui gravar a falha da rodada:`, e))
       .finally(() => {
@@ -260,10 +270,13 @@ export function criarRodadas(dep: {
       return l ? paraRodada(l, await fiosDe(Number(l.id))) : null;
     },
     async recuperar(): Promise<number> {
-      const r = await sql`
-        UPDATE rodada SET estado = 'falhou', motivo = 'o app reiniciou no meio da rodada', concluida_em = now()
-        WHERE estado IN ('triando', 'divergindo', 'debatendo', 'convergindo')`;
-      return r.count;
+      return sql.begin(async (tx) => {
+        const presas = await tx`
+          UPDATE rodada SET estado = 'falhou', motivo = 'o app reiniciou no meio da rodada', concluida_em = now()
+          WHERE estado IN ('triando', 'divergindo', 'debatendo', 'convergindo') RETURNING id`;
+        if (presas.length) await tx`UPDATE rodada_fio SET estado = 'falhou' WHERE estado = 'debatendo' AND rodada_id IN ${tx(presas.map((p) => p.id))}`;
+        return presas.length;
+      });
     },
     async aguardar(id: number) {
       await trabalhos.get(id);

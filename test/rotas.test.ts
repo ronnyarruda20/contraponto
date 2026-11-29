@@ -13,7 +13,7 @@ let sql: Sql;
 let app: ReturnType<typeof criarApp>;
 let rodadas: ReturnType<typeof criarRodadas>;
 let cookie = '';
-const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40) };
+const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40), deepseekUrl: null };
 
 beforeAll(async () => {
   sql = await bancoDeTeste();

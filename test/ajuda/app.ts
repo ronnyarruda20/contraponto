@@ -10,7 +10,7 @@ import { clienteRodada } from './clienteRodada.js';
 export async function appDeTeste(sql: Sql) {
   const cfg: Config = {
     databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32),
-    porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40),
+    porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40), deepseekUrl: null,
   };
   const cli = clienteRodada();
   const executor = criarExecutor({ sql, cliente: cli });
