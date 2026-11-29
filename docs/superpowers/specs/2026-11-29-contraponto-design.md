@@ -398,5 +398,33 @@ núcleo (Plano 1) → entrada + rodada + triagem + curador + acervo (Plano 2) �
 (Plano 3) → deploy (Plano 4). Vitrine, modos de turno extra, biblioteca de personalidades e o resto da §7
 ficam para depois.
 
+## 12. Monitor do coletor (decidido em 29/11)
+
+O coletor de fora roda sozinho e o dono só percebe que uma fonte quebrou quando falta notícia. O monitor mostra,
+dentro do Contraponto, a saúde das fontes, o que já chegou e em que etapa está a rodada do dia.
+
+- **Quem manda o estado é o sistema de fora.** O Contraponto continua sem ler o banco do coletor. Depois de cada
+  coleta (ou a cada 30 min), o sistema de fora faz `POST /api/entrada/estado` com o mesmo `ENTRADA_TOKEN`:
+  `{"origem", "total_itens", "itens_24h", "fontes": [{"fonte", "tema", "ok", "lidos", "erro", "lida_em",
+  "itens_24h", "itens_total"}]}`, até **500 fontes** e **1 MB**. Cada envio é um **retrato completo** daquela
+  origem: fonte que não veio no retrato sai da tabela. Resposta `{"fontes": N}`; fora do formato, `400`.
+- **Guardado:** `coletor_estado` (uma linha por origem: totais e quando o retrato chegou) e `coletor_fonte`
+  (uma linha por origem e fonte, só o último retrato). Sem histórico: o monitor mostra o agora.
+- **Texto de terceiros:** nome de fonte, tema e mensagem de erro vêm de fora. São cortados, postos em uma linha
+  e mostrados sempre como texto, nunca como HTML. Não entram em prompt nenhum.
+- **Tela `/monitor`** (com login), no visual Palco: fontes saudáveis e com falha; a hora do último retrato, com
+  aviso de **atrasado** quando ele tem mais de 90 min; itens das últimas 24 h por tema; o que já chegou ao
+  Contraponto (`item_externo`: total, últimas 24 h, último recebimento); e a rodada de hoje, com a etapa e os
+  fios. A tabela de fontes põe as que falharam primeiro.
+- **Ao vivo:** a página consulta `GET /api/monitor` a cada **15 s** e redesenha sem recarregar. As fontes só
+  mudam quando o coletor roda; o que anda de minuto em minuto é a etapa da rodada.
+
+Junto com o monitor entram três acertos achados na prova do servidor com uma DeepSeek falsa:
+
+- `DEEPSEEK_URL` opcional no `.env`, repassada ao cliente (para provas locais sem a API real).
+- Fio em `debatendo` passa a `falhou` quando a rodada dele falha, inclusive na recuperação depois de uma queda.
+- O curador não cria ideia com título igual ao de uma ideia aberta, nem duas iguais no mesmo dia: a operação é
+  descartada e registrada.
+
 ## 11. Decisões em aberto
 - Nomes exatos dos modelos da DeepSeek e preços vigentes: ler na conta antes do passo 2.
