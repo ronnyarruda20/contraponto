@@ -8,7 +8,13 @@ const DATA = new Intl.DateTimeFormat('pt-BR', {
 });
 export const quando = (d: Date) => DATA.format(d);
 const decimal = (v: number) => v.toFixed(1).replace('.', ',');
-const citar = (t: string) => t.split('\n').map((l) => (l ? `> ${l}` : '>')).join('\n');
+// Campo de uma linha só: quebras viram espaço, para não escapar da linha em que está.
+const linha = (t: string) => t.replace(/\s*\r?\n\s*/g, ' ').trim();
+// Texto de terceiros vai em citação; cerca de código no começo da linha perde o efeito (cada ` ou ~ escapado).
+const citar = (t: string) => t.split(/\r?\n/).map((l) => {
+  const seguro = l.replace(/^(\s*)(`{3,}|~{3,})/, (_m, e: string, c: string) => e + [...c].map((x) => `\\${x}`).join(''));
+  return seguro ? `> ${seguro}` : '>';
+}).join('\n');
 // Só a célula da tabela muda: barra vertical e quebra de linha quebrariam a tabela.
 const celula = (t: string) => t.replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
 const somar = (vs: (number | null)[]) => {
@@ -21,7 +27,7 @@ export function montarMarkdown(d: { sala: SalaCompleta; falas: FalaRegistro[]; e
   const s = d.estado.sintese;
   const modelos = [...new Set(sala.membros.map((m) => m.modelo))].join(', ') + (s?.modelo ? `, ${s.modelo} (relator da síntese)` : '');
   const linhas: string[] = [
-    `# ${sala.titulo}`,
+    `# ${linha(sala.titulo)}`,
     '',
     `- Criada em: ${quando(sala.criadaEm)} (horário de São Paulo)`,
     `- Estado: ${sala.estado}${sala.motivoPausa ? ` (${sala.motivoPausa})` : ''}`,
@@ -29,27 +35,27 @@ export function montarMarkdown(d: { sala: SalaCompleta; falas: FalaRegistro[]; e
     '',
     '## Assuntos',
   ];
-  sala.assuntos.forEach((a, i) => linhas.push('', `### ${i + 1}. ${a.titulo}`, '', citar(a.texto)));
+  sala.assuntos.forEach((a, i) => linhas.push('', `### ${i + 1}. ${linha(a.titulo)}`, '', citar(a.texto)));
 
   linhas.push('', '## Membros', '');
   for (const m of sala.membros) {
-    linhas.push(`- **${m.nome}** · papel: ${m.papel} · personalidade: ${m.personalidadeTexto ?? 'nenhuma'} · modelo: ${m.modelo} · raciocínio: ${m.raciocinio ? 'sim' : 'não'}`);
+    linhas.push(`- **${m.nome}** · papel: ${linha(m.papel)} · personalidade: ${linha(m.personalidadeTexto ?? '') || 'nenhuma'} · modelo: ${m.modelo} · raciocínio: ${m.raciocinio ? 'sim' : 'não'}`);
   }
 
   linhas.push('', '## Fio');
   if (!falas.length) linhas.push('', 'Ninguém falou.');
   for (const f of falas) {
-    const marca = f.estado === 'falhou' || f.estado === 'pulada' ? ` · ${f.estado}: ${f.motivo ?? 'sem motivo'}` : f.estado === 'cortada' ? ' · cortada' : '';
+    const marca = f.estado === 'falhou' || f.estado === 'pulada' ? ` · ${f.estado}: ${linha(f.motivo ?? '') || 'sem motivo'}` : f.estado === 'cortada' ? ' · cortada' : '';
     linhas.push('', `**${f.autorNome}** · ${quando(f.criadaEm)}${marca}`);
-    if (f.texto) linhas.push('', f.texto);
+    if (f.texto) linhas.push('', citar(f.texto));
   }
 
   linhas.push('', '## Síntese', '');
   if (!s) linhas.push('Sem síntese.');
   else {
-    const itens = (xs: string[]) => (xs.length ? xs.map((x) => `- ${x}`) : ['Nenhum.']);
+    const itens = (xs: string[]) => (xs.length ? xs.map((x) => `- ${linha(x)}`) : ['Nenhum.']);
     linhas.push(`Gerada em ${quando(s.criadaEm)}.`, '', '### Acordos', '', ...itens(s.conteudo.acordos), '', '### Divergências', '',
-      ...itens(s.conteudo.divergencias), '', '### Veredito', '', s.conteudo.veredito);
+      ...itens(s.conteudo.divergencias), '', '### Veredito', '', citar(s.conteudo.veredito));
   }
 
   linhas.push('', '## Placar', '');

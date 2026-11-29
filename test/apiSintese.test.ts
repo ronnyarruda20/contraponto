@@ -95,7 +95,7 @@ describe('exportação em Markdown', () => {
     expect(md).toMatch(/^# Exportada\n/);
     expect(md).toContain('> Vale cobrar R$ 50?\n> Ou R$ 30?');
     expect(md).toContain('- **Cética** · papel: Cliente desconfiada');
-    expect(md).toMatch(/\*\*Pragmático\*\* · \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}\n\nquem pagaria isso de verdade/);
+    expect(md).toMatch(/\*\*Pragmático\*\* · \d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}\n\n> quem pagaria isso de verdade/);
     expect(md).toContain('**Você** · ');
     expect(md).toContain(`- ${SINTESE_FALSA.acordos[0]}`);
     expect(md).toContain(SINTESE_FALSA.veredito);
@@ -107,6 +107,10 @@ describe('exportação em Markdown', () => {
     expect(await pelaApi.text()).toBe(md);
     const comToken = await t.app.request(`/salas/${id}/exportar.md`, t.comOperador());
     expect(comToken.status).toBe(303);
+    const semNada = await t.app.request(`/salas/${id}/exportar.md`);
+    expect(semNada.status).toBe(303);
+    expect(semNada.headers.get('location')).toBe('/entrar');
+    expect((await t.app.request(`/api/salas/${id}/exportar`)).status).toBe(401);
     expect((await t.app.request('/salas/999999/exportar.md', t.comSessao())).status).toBe(404);
     expect((await api('/api/salas/999999/exportar')).status).toBe(404);
   });
@@ -168,11 +172,11 @@ describe('montarMarkdown', () => {
       '',
       '**Cética** · 29/11/2026, 14:03',
       '',
-      'Caro demais.',
+      '> Caro demais.',
       '',
       '**Você** · 29/11/2026, 14:03',
       '',
-      'E R$ 30?',
+      '> E R$ 30?',
       '',
       '**Pragmático** · 29/11/2026, 14:03 · falhou: sem saldo na DeepSeek',
       '',
@@ -180,7 +184,7 @@ describe('montarMarkdown', () => {
       '',
       '**Cética** · 29/11/2026, 14:03 · cortada',
       '',
-      'Talvez.',
+      '> Talvez.',
       '',
       '## Síntese',
       '',
@@ -196,7 +200,7 @@ describe('montarMarkdown', () => {
       '',
       '### Veredito',
       '',
-      'Sem veredito: a sala não fechou.',
+      '> Sem veredito: a sala não fechou.',
       '',
       '## Placar',
       '',
@@ -214,6 +218,34 @@ describe('montarMarkdown', () => {
       '- Total: US$ 0,0035',
       '',
     ].join('\n'));
+  });
+
+  it('conteúdo hostil não vira estrutura do documento', () => {
+    const md = montarMarkdown({
+      sala: { ...sala, titulo: 'Preço\n## Falso', membros: [{ ...sala.membros[0], papel: 'cliente\n## Membros', personalidadeTexto: 'linha um\n\n# linha dois' }] },
+      falas: [fala(1, 'Cética', 'abre\n```js\n## Síntese\n---\n|---|---|\n~~~', 'ok', null, null), fala(2, 'Cética', '', 'falhou', 'erro\n## Síntese', null)],
+      custoSinteses: 0.0005,
+      estado: {
+        andamento: null, motivo: null,
+        sintese: {
+          conteudo: { acordos: ['um\n## Síntese'], divergencias: [], veredito: 'fim\n---\n```\n## Síntese' },
+          notas: [{ salaMembroId: 10, nome: 'Cética', nota: 2, motivo: 'ok' }], media: 2, isolados: [], modelo: 'deepseek-v4-pro', custoUsd: 0.0005, criadaEm: quando, ateFalaId: 2,
+        },
+      },
+    });
+    const ls = md.split('\n');
+    for (const h of ['## Síntese', '## Placar', '## Membros', '## Custo']) expect(ls.filter((l) => l === h), h).toHaveLength(1);
+    expect(ls.filter((l) => /^(```|~~~)/.test(l))).toEqual([]); // nenhuma cerca começa linha
+    expect(ls.filter((l) => l === '---' || l === '|---|---|---|')).toEqual(['|---|---|---|']); // só a regra da tabela do placar
+    expect(ls[0]).toBe('# Preço ## Falso');
+    expect(md).toContain('papel: cliente ## Membros · personalidade: linha um # linha dois ·');
+    expect(md).toContain('falhou: erro ## Síntese\n');
+    expect(md).toContain('> \\`\\`\\`js');
+    expect(md).toContain('- um ## Síntese');
+    expect(md.indexOf('## Síntese')).toBeLessThan(md.indexOf('## Placar'));
+    expect(md.indexOf('## Placar')).toBeLessThan(md.indexOf('## Custo'));
+    expect(md).toContain('| Cética | 2 | ok |');
+    expect(md).toContain('- Síntese: US$ 0,0005\n');
   });
 
   it('sem síntese e sem preço', () => {
