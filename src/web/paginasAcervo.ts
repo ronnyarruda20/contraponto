@@ -19,6 +19,7 @@ ${topo('acervo')}
       <button type="button" class="botao-fantasma" id="ranquear">Ranquear agora</button>
     </div>
     <p class="mono mudo" id="ranking-estado" role="status" aria-live="polite"></p>
+    <p class="mono mudo" id="triagem-estado" role="status" aria-live="polite" hidden></p>
     <div class="rk-rolagem">
       <div class="rk-cab" id="ranking-cab" hidden></div>
       <ol class="rk-lista" id="ranking-lista" hidden></ol>

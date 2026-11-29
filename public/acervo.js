@@ -1,5 +1,6 @@
 // Grafo do acervo. Dado do curador e dos itens é de terceiros: só textContent, link só http(s).
-import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, lerRanking, notaTexto, pontosTexto, semAnterior, setaDe } from '/palco/ranking.js';
+import { andamentoDoPedido, estadoDoRanking, fracaoDaNota, lerRanking, notaTexto, pontosTexto, quandoGerado, semAnterior, setaDe } from '/palco/ranking.js';
+import { andamentoDaTriagem, contagemTexto, estadoDaTriagem, lerTriagem, marcaDaTriagem, vereditoTexto, votosPorGrupo } from '/palco/triagem.js';
 const CORES = { nova: '#7FB2FF', em_teste: '#FFB547', forte: '#3EE68B', morta: '#6B6488' };
 const NOMES = { nova: 'nova', em_teste: 'em teste', forte: 'forte', morta: 'morta' };
 const EVENTOS = {
@@ -165,6 +166,12 @@ async function abrir(id) {
   const estado = el('span', 'estado-pilula mono', `${NOMES[i.estado] ?? i.estado} · força ${i.forca}`);
   estado.style.setProperty('--cor', CORES[i.estado] ?? '#9A93B8');
   p.replaceChildren(estado, el('h2', null, i.titulo), el('p', 'descricao', i.descricao));
+  const secaoTriagem = el('section', 'tr-secao');
+  secaoTriagem.id = 'triagem-secao';
+  secaoTriagem.dataset.ideia = String(i.id);
+  secaoTriagem.dataset.morta = i.estado === 'morta' ? '1' : '0';
+  p.append(secaoTriagem);
+  desenharTriagemNoPainel();
 
   if (i.teste) {
     const t = el('div', 'teste');
@@ -236,7 +243,11 @@ function linhaDoRanking(i, criterios, primeiro) {
   const meio = el('span', 'rk-meio');
   const estado = el('span', 'rk-estado mono', NOMES[i.estado] ?? i.estado);
   estado.style.setProperty('--cor', CORES[i.estado] ?? '#9A93B8');
-  meio.append(el('span', 'rk-titulo', i.titulo), estado);
+  const selos = el('span', 'rk-selos');
+  const selo = seloDaTriagem(i.ideiaId);
+  selos.append(estado);
+  if (selo) selos.append(selo);
+  meio.append(el('span', 'rk-titulo', i.titulo), selos);
   b.append(pos, meio);
   const resumo = el('p', 'rk-notas mono mudo');
   for (const c of criterios) {
@@ -330,6 +341,127 @@ $('#ranquear').onclick = async () => {
 };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarRanking(); });
 atualizarRanking();
+
+
+// ---- Segunda triagem: 20 perfis avaliam, em separado, cada ideia acima do corte do ranking. Na lista entra
+// uma marca por ideia; no painel de detalhe, os votos por grupo (quem barra primeiro) e o botão de avaliar.
+// Enquanto a rota não existir no servidor (404) nada disso aparece.
+let triagem = null, triagemExiste = true, pedidoTriagem = null, avisoTriagem = null;
+const triagemDe = (ideiaId) => triagem?.ideias?.find((i) => i.ideiaId === ideiaId)?.triagem ?? null;
+
+function seloDaTriagem(ideiaId) {
+  const m = triagemExiste ? marcaDaTriagem(triagemDe(ideiaId)) : null;
+  return m ? el('span', 'tr-selo mono ' + m.classe, m.texto) : null;
+}
+
+function votoDaTriagem(v) {
+  const caixa = el('div', 'tr-voto ' + (v.veredito ?? 'sem'));
+  const topo = el('div', 'tr-voto-topo');
+  const nome = el('strong', null, v.nome);
+  if (v.julga) nome.title = v.julga;
+  topo.append(nome, el('span', 'tr-veredito mono', vereditoTexto(v.veredito)));
+  if (v.nota != null) topo.append(el('span', 'mono mudo', 'nota ' + notaTexto(v.nota)));
+  caixa.append(topo);
+  if (v.objecao) caixa.append(el('p', null, v.objecao));
+  if (v.mudaria) { const m = el('p', 'tr-mudaria'); m.append(el('span', 'mono mudo', 'mudaria de opinião: '), document.createTextNode(v.mudaria)); caixa.append(m); }
+  return caixa;
+}
+
+function desenharTriagemNoPainel() {
+  const sec = document.getElementById('triagem-secao');
+  if (!sec) return;
+  sec.hidden = !triagemExiste || !triagem;
+  if (sec.hidden) return;
+  const id = Number(sec.dataset.ideia), morta = sec.dataset.morta === '1', t = triagemDe(id);
+  const marca = marcaDaTriagem(t);
+  const blocos = [el('h3', null, 'Segunda triagem · 20 perfis')];
+  if (marca) {
+    const linha = el('p', 'tr-resultado');
+    linha.append(el('span', 'tr-selo mono ' + marca.classe, marca.texto));
+    const extras = [];
+    if (t.media != null) extras.push('média ' + notaTexto(t.media));
+    if (t.feitaEm) extras.push(quandoGerado(t.feitaEm));
+    if (t.custoUsd != null) extras.push('US$ ' + Number(t.custoUsd).toFixed(4).replace('.', ','));
+    if (extras.length) linha.append(el('span', 'mono mudo', extras.join(' · ')));
+    blocos.push(linha);
+    if (t.estado === 'pronta') blocos.push(el('p', 'mono mudo', contagemTexto(t)));
+    if (t.estado === 'falhou' && t.motivo) blocos.push(el('p', 'erro', t.motivo));
+  } else blocos.push(el('p', 'mudo', 'Ainda não avaliada pelos 20 perfis.'));
+
+  const meu = pedidoTriagem?.ideiaId === id;
+  const andando = meu || t?.estado === 'gerando' || triagem.pedidoManual === id;
+  if (!morta) {
+    const b = el('button', 'botao-fantasma', t ? 'Avaliar de novo' : 'Avaliar com os 20 perfis');
+    b.type = 'button';
+    b.disabled = andando || !!pedidoTriagem;
+    b.onclick = () => pedirTriagem(id);
+    blocos.push(b);
+  }
+  if (avisoTriagem?.ideiaId === id) blocos.push(el('p', 'erro', avisoTriagem.texto));
+  else if (andando && t?.estado !== 'gerando') blocos.push(el('p', 'mono mudo', 'pedido feito: sai quando a rodada, a fila e o ranking pararem'));
+
+  for (const g of votosPorGrupo(t?.estado === 'pronta' ? t : null, triagem.grupos, triagem.perfis)) {
+    const d = el('details', 'tr-grupo');
+    d.open = g.votos.some((v) => v.veredito === 'barra');
+    const s = el('summary');
+    s.append(el('span', null, g.nome), el('span', 'mono mudo', contagemTexto(g.contagem)));
+    d.append(s, ...g.votos.map(votoDaTriagem));
+    blocos.push(d);
+  }
+  // Redesenhar não pode fechar o grupo que a pessoa abriu.
+  const abertos = new Set([...sec.querySelectorAll('details[open] > summary > span:first-child')].map((x) => x.textContent));
+  const tinha = sec.querySelector('details') != null;
+  sec.replaceChildren(...blocos);
+  if (tinha) for (const d of sec.querySelectorAll('details')) d.open = abertos.has(d.querySelector('summary > span').textContent);
+}
+
+function desenharEstadoDaTriagem() {
+  const p = $('#triagem-estado'), e = triagemExiste ? estadoDaTriagem(triagem) : null;
+  p.hidden = !e;
+  if (!e) return;
+  p.textContent = e.texto;
+  p.classList.toggle('erro', e.alerta);
+}
+
+let relogioTriagem = null;
+async function atualizarTriagem() {
+  clearTimeout(relogioTriagem);
+  if (!document.hidden) {
+    const r = await lerTriagem();
+    triagemExiste = r.existe;
+    if (r.dados) {
+      if (pedidoTriagem) {
+        const p = pedidoTriagem;
+        if (r.dados.gerando || r.dados.pedidoManual === p.ideiaId) p.viu = true;
+        let andamento = andamentoDaTriagem(p.idAntes, p.ideiaId, r.dados, p.viu);
+        if (andamento === 'esperando' && Date.now() - p.em > ESPERA_MAXIMA_MS) andamento = 'perdido';
+        if (andamento !== 'esperando') pedidoTriagem = null;
+        if (andamento === 'falhou') avisoTriagem = { ideiaId: p.ideiaId, texto: 'A avaliação não saiu' + (r.dados.ultimaFalha?.motivo ? ': ' + r.dados.ultimaFalha.motivo : '.') + ' Tente de novo.' };
+        if (andamento === 'perdido') avisoTriagem = { ideiaId: p.ideiaId, texto: 'O pedido não teve resposta em 15 minutos. Tente de novo.' };
+      }
+      triagem = r.dados;
+    }
+    desenharEstadoDaTriagem();
+    desenharTriagemNoPainel();
+    desenharRanking();
+  }
+  const rapido = triagemExiste && (pedidoTriagem || triagem?.gerando || triagem?.pedidoManual != null);
+  relogioTriagem = setTimeout(atualizarTriagem, rapido ? 5_000 : 60_000);
+}
+
+async function pedirTriagem(ideiaId) {
+  avisoTriagem = null;
+  let r;
+  try {
+    r = await fetch('/api/triagem2/refazer', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ideiaId }) });
+  } catch { r = null; }
+  if (r && (r.ok || r.status === 202)) pedidoTriagem = { ideiaId, idAntes: triagemDe(ideiaId)?.id ?? null, viu: false, em: Date.now() };
+  else avisoTriagem = { ideiaId, texto: 'Não deu para pedir a avaliação' + (r ? `: ${(await r.json().catch(() => ({}))).erro ?? 'erro ' + r.status}` : ': sem conexão com o servidor.') };
+  desenharTriagemNoPainel();
+  atualizarTriagem();
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizarTriagem(); });
+atualizarTriagem();
 
 document.querySelectorAll('input[name=estado]').forEach((i) => (i.onchange = () => {
   if (!cy) return;
