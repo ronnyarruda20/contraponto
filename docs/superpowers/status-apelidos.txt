@@ -1,0 +1,2 @@
+# Tasks commitadas com mensagem diferente da do plano: <plano>.<task> | <assunto exato do commit>
+1.9 | Servidor e script de preço

@@ -2,6 +2,7 @@
 # Status da implementação da fase 1.
 # Uma Task está pronta quando o commit que ela manda fazer (git commit -m "...") existe em qualquer branch.
 # Tasks sem commit (as manuais) contam os checkboxes - [x] do plano.
+# Commit feito com outra mensagem: registrar em docs/superpowers/status-apelidos.txt.
 # Uso (Git Bash, na raiz do repo): bash docs/superpowers/status.sh
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -11,7 +12,13 @@ trap 'rm -f "$assuntos"' EXIT
 git log --all --format='%s' > "$assuntos"
 
 awk '
-  FNR == NR { feito[$0] = 1; next }
+  FILENAME == ARGV[1] { feito[$0] = 1; next }
+  FILENAME == ARGV[2] {
+    if ($0 ~ /^#/ || index($0, "|") == 0) next
+    k = substr($0, 1, index($0, "|") - 1); gsub(/[ \t]/, "", k)
+    m = substr($0, index($0, "|") + 1); sub(/^[ \t]+/, "", m); sub(/[ \t\r]+$/, "", m)
+    apelido[k] = m; next
+  }
   FNR == 1 {
     if (match(FILENAME, /plano-[0-9]+/)) plano = substr(FILENAME, RSTART + 6, RLENGTH - 6)
     task = ""; cerca = 0
@@ -48,7 +55,7 @@ awk '
       k = ordem[i]; split(k, p, ".")
       if (p[1] != atual) { atual = p[1]; printf "\nPlano %s\n", atual }
       if (msg[k] != "") {
-        ok = (msg[k] in feito)
+        ok = (msg[k] in feito) || ((k in apelido) && (apelido[k] in feito))
         detalhe = ok ? "commit" : "sem commit"
       } else {
         ok = (total[k] > 0 && feitos[k] == total[k])
@@ -62,7 +69,7 @@ awk '
     }
     printf "\n%d de %d tasks prontas.\nPróxima: %s\n", prontas, n, (proxima == "" ? "nada: fase 1 concluída" : proxima)
   }
-' "$assuntos" docs/superpowers/plans/*-plano-*.md
+' "$assuntos" docs/superpowers/status-apelidos.txt docs/superpowers/plans/*-plano-*.md
 
 echo
 echo "Branch: $(git branch --show-current) · último commit: $(git log -1 --format='%h %s (%cr)')"
