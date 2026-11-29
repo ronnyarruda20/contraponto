@@ -38,8 +38,11 @@ Plano 1 já concluído; Planos 2 e 3 ainda não existiam. Desvios e resultados:
 - **Task 3:** `.env` de mentira com senha gerada na hora (nunca o `.env` do dono). Tetos, redes, `127.0.0.1:3002`,
   usuário `node`, banco sem saída e app com rede conferidos. **Parada com SSE aberto: 5,6 s** (o relógio de 5 s
   agiu; sem ele o Docker mataria em 10 s). Dados sobreviveram a `down` + `up`.
-- **Falta reconferir quando os Planos 2 e 3 entrarem:** a migração 002 na subida, o Cytoscape em `node_modules`
-  da imagem e o `/saude` com o `criarApp` que recebe `rodadas`.
+- **Reconferido sobre os Planos 2 e 3 (merge `a6d3e8e`, 137 testes):** imagem com Cytoscape, `acervo.js` e as
+  migrações 001 e 002; no compose de prova, as duas migrações na primeira subida, `/saude` ok, entrada de itens
+  com token (200) e sem token (401), `/api/rodadas/ultima` 404 sem rodada, `/acervo`, `/api/acervo`, Cytoscape
+  e `/ajustes` servidos, app 25 MB e banco 34 MB, parada em 1,1 s. A rodada em si não foi disparada (chamaria
+  a DeepSeek): fica para a prova real do Plano 2 e a primeira rodada em produção.
 
 ---
 
