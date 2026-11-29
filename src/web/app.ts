@@ -72,7 +72,8 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
 
   app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1')));
 
-  app.post('/ajustes', async (c) => {
+  // 20.000 caracteres acentuados viram até ~240 KB no formulário (UTF-8 + percent-encoding): 512 KB dá folga.
+  app.post('/ajustes', bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.text('Formulário grande demais.', 413) }), async (c) => {
     const f = await c.req.parseBody();
     const contexto = String(f.contexto_dono ?? '').trim();
     if (contexto.length > MAX_CONTEXTO) return c.text(`O contexto passa de ${MAX_CONTEXTO} caracteres.`, 413);
@@ -87,9 +88,9 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
   app.get('/acervo', (c) => c.html(paginaAcervo()));
   app.get('/api/acervo', async (c) => c.json(await grafoAcervo(sql)));
   app.get('/api/ideias/:id', async (c) => {
-    const id = Number(c.req.param('id'));
-    if (!Number.isSafeInteger(id) || id <= 0) return c.notFound();
-    const i = await lerIdeia(sql, id);
+    const texto = c.req.param('id');
+    if (!/^\d{1,15}$/.test(texto) || Number(texto) === 0) return c.notFound();
+    const i = await lerIdeia(sql, Number(texto));
     return i ? c.json(i) : c.notFound();
   });
 

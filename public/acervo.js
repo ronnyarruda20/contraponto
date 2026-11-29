@@ -50,7 +50,7 @@ function filtrar() {
 function enquadrar() {
   if (!cy) return;
   cy.resize();
-  cy.fit(undefined, 40);
+  cy.fit(cy.elements(':visible'), 40);
   if (cy.zoom() > 1.1) {
     cy.zoom(1.1);
     cy.center();
@@ -63,13 +63,18 @@ window.addEventListener('resize', () => {
   espera = setTimeout(enquadrar, 150);
 });
 
+/** Devolve false se não conseguiu ler o acervo (o aviso já fica no painel). */
 async function carregarGrafo() {
-  const r = await fetch('/api/acervo');
-  if (!r.ok) {
-    $('#painel').replaceChildren(el('p', 'erro', 'Não consegui ler o acervo.'));
-    return;
+  let dados;
+  try {
+    const r = await fetch('/api/acervo');
+    if (!r.ok) throw new Error('status ' + r.status);
+    dados = await r.json();
+  } catch {
+    $('#painel').replaceChildren(el('p', 'erro', 'Não consegui ler o acervo. Recarregue a página.'));
+    return false;
   }
-  const { ideias, relacoes } = await r.json();
+  const { ideias, relacoes } = dados;
   $('#vazio').hidden = ideias.length > 0;
   const elementos = [
     ...ideias.map((i) => ({ data: { id: 'i' + i.id, ideia: i.id, titulo: i.titulo, estado: i.estado, cor: CORES[i.estado], tamanho: tamanho(i.forca) } })),
@@ -81,11 +86,12 @@ async function carregarGrafo() {
     name: 'cose', animate: false, padding: 50, nodeDimensionsIncludeLabels: true,
     nodeRepulsion: () => 20000, idealEdgeLength: () => 160,
   });
+  filtrar();
   arranjo.one('layoutstop', enquadrar);
   arranjo.run();
   cy.on('tap', 'node', (ev) => abrir(ev.target.data('ideia')));
-  filtrar();
   if (selecionada) cy.$id('i' + selecionada).select();
+  return true;
 }
 
 function formResultado(id) {
@@ -109,16 +115,22 @@ function formResultado(id) {
     ev.preventDefault();
     if (s.value === 'mata' && !confirm('Matar esta ideia? Ela sai do acervo aberto.')) return;
     b.disabled = true;
-    const r = await fetch(`/api/ideias/${id}/resultado`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texto: t.value, efeito: s.value }),
-    });
-    b.disabled = false;
+    let r;
+    try {
+      r = await fetch(`/api/ideias/${id}/resultado`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texto: t.value, efeito: s.value }),
+      });
+    } catch {
+      msg.textContent = 'Não gravou: sem conexão com o servidor.';
+      return;
+    } finally {
+      b.disabled = false;
+    }
     if (!r.ok) {
       msg.textContent = 'Não gravou: ' + ((await r.json().catch(() => ({}))).erro ?? 'erro ' + r.status);
       return;
     }
-    await carregarGrafo();
-    await abrir(id);
+    if (await carregarGrafo()) await abrir(id);
   };
   return f;
 }
@@ -131,12 +143,21 @@ async function abrir(id) {
     cy.$id('i' + id).select();
   }
   const p = $('#painel');
-  const r = await fetch('/api/ideias/' + id);
+  let r;
+  try {
+    r = await fetch('/api/ideias/' + id);
+  } catch {
+    if (id === selecionada) p.replaceChildren(el('p', 'erro', 'Sem conexão com o servidor.'));
+    return;
+  }
+  // Cliques rápidos: só a resposta da ideia selecionada por último pode desenhar o painel.
+  if (id !== selecionada) return;
   if (!r.ok) {
     p.replaceChildren(el('p', 'erro', 'Ideia não encontrada.'));
     return;
   }
   const i = await r.json();
+  if (id !== selecionada) return;
   const estado = el('span', 'estado-pilula mono', `${NOMES[i.estado] ?? i.estado} · força ${i.forca}`);
   estado.style.setProperty('--cor', CORES[i.estado] ?? '#9A93B8');
   p.replaceChildren(estado, el('h2', null, i.titulo), el('p', 'descricao', i.descricao));
@@ -191,9 +212,12 @@ async function abrir(id) {
   }
 }
 
-document.querySelectorAll('input[name=estado]').forEach((i) => (i.onchange = () => cy && filtrar()));
+document.querySelectorAll('input[name=estado]').forEach((i) => (i.onchange = () => {
+  if (!cy) return;
+  filtrar();
+  enquadrar();
+}));
 const inicial = Number(new URLSearchParams(location.search).get('ideia'));
 // O Cytoscape mede os rótulos ao desenhar: medir com a fonte de reserva corta letras quando a Space Grotesk chega.
 await document.fonts.ready;
-await carregarGrafo();
-if (Number.isInteger(inicial) && inicial > 0) await abrir(inicial);
+if ((await carregarGrafo()) && Number.isInteger(inicial) && inicial > 0) await abrir(inicial);
