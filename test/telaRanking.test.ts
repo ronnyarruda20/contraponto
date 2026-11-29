@@ -47,6 +47,25 @@ describe('ranking: textos da tela', () => {
     expect(estadoDoRanking({ ...vazio, gerando: true })).toBe('ranqueando agora…');
   });
 
+  it('estado: parado depois de duas falhas vem antes do pendente; detalhe traz motivo, última falha e custo', () => {
+    const falha = { em: '2026-11-30T05:10:00.000Z', motivo: 'todas as IAs falharam' };
+    expect(estadoDoRanking({ ...base, parado: true, pendente: true, ultimaFalha: falha })).toBe('o ranking parou depois de duas falhas seguidas · ranqueado em 30/11 01:33 · depois da rodada diária');
+    expect(estadoDoRanking({ ...base, parado: true, pendente: true, ultimaFalha: falha }, { detalhe: true })).toBe('o ranking parou depois de duas falhas seguidas: todas as IAs falharam · ranqueado em 30/11 01:33 · depois da rodada diária');
+    expect(estadoDoRanking({ ...base, ultimaFalha: falha, custoUsd: 0.0123 }, { detalhe: true })).toBe('a última tentativa falhou em 30/11 02:10: todas as IAs falharam · ranqueado em 30/11 01:33 · depois da rodada diária · US$ 0,0123');
+    // sem detalhe (tela Ao vivo) nada de falha nem de custo
+    expect(estadoDoRanking({ ...base, ultimaFalha: falha, custoUsd: 0.0123 })).toBe('ranqueado em 30/11 01:33 · depois da rodada diária');
+    expect(estadoDoRanking({ ...base, estado: 'vazio', geradoEm: null, origem: null, parado: true, ultimaFalha: falha }, { detalhe: true })).toBe('o ranking parou depois de duas falhas seguidas: todas as IAs falharam');
+  });
+
+  it('pedido com o ranking parado: só é dado como falho depois de o servidor reabrir', () => {
+    const antes = base.geradoEm;
+    const parado = { ...base, parado: true, pendente: true };
+    expect(andamentoDoPedido(antes, parado, false, false)).toBe('esperando');
+    expect(andamentoDoPedido(antes, { ...base, gerando: true, parado: true }, true, false)).toBe('esperando');
+    expect(andamentoDoPedido(antes, parado, true, true)).toBe('falhou');
+    expect(andamentoDoPedido(antes, { ...parado, geradoEm: '2026-11-30T05:00:00.000Z' }, true, false)).toBe('cumprido');
+  });
+
   it('pedido de ranquear: espera enquanto pendente ou gerando, cumpre com ranking novo, falha se o andamento acaba sem um', () => {
     const antes = base.geradoEm;
     expect(andamentoDoPedido(antes, null, false)).toBe('esperando');

@@ -27,6 +27,8 @@
 .rk-item { border-radius: 12px; background: rgba(255,255,255,.035); }
 .rk-linha { width: 100%; padding: 10px 12px; border: 0; border-radius: 12px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .rk-linha:hover { background: var(--vidro-forte); }
+/* ideia que morreu depois do último ranking: segue na lista, esmaecida, até o próximo */
+.rk-item.morta .rk-linha { opacity: .45; }
 .rk-linha:focus-visible { outline: 2px solid #FFB547; outline-offset: 2px; }
 .rk-pos { display: flex; gap: 8px; align-items: baseline; }
 .rk-pos strong { font-size: 20px; font-weight: 500; min-width: 1.4em; }

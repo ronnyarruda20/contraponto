@@ -29,24 +29,36 @@ export function quandoGerado(iso) {
 
 const ORIGENS = { rodada: 'depois da rodada diária', fila: 'depois da fila', manual: 'pedido manual' };
 
+const custoTexto = (v) => 'US$ ' + Number(v).toFixed(4).replace('.', ',');
+
 // Uma linha sobre o estado do ranking: se está sendo feito, se há pedido esperando e de quando é o último.
-export function estadoDoRanking(r) {
+// `parado` = desistiu de gerar sozinho depois de duas falhas seguidas; nesse estado `pendente` fica true sem
+// nada acontecer, então ele vem antes. Com detalhe, entram o motivo da última falha e o custo (página do Acervo).
+export function estadoDoRanking(r, { detalhe = false } = {}) {
   if (!r) return null;
   const partes = [];
+  const falha = detalhe && r.ultimaFalha?.motivo ? ': ' + r.ultimaFalha.motivo : '';
   if (r.gerando) partes.push('ranqueando agora…');
+  else if (r.parado) partes.push('o ranking parou depois de duas falhas seguidas' + falha);
   else if (r.pendente) partes.push('pedido feito: sai quando a rodada e a fila pararem');
-  if (r.estado === 'pronto' && r.geradoEm) partes.push(`ranqueado em ${quandoGerado(r.geradoEm)}` + (r.origem ? ' · ' + (ORIGENS[r.origem] ?? r.origem) : ''));
-  else if (!r.gerando && !r.pendente) partes.push('Ainda não há ranking: ele sai depois da próxima rodada diária.');
+  if (detalhe && !r.parado && r.ultimaFalha?.em) partes.push('a última tentativa falhou em ' + quandoGerado(r.ultimaFalha.em) + falha);
+  if (r.estado === 'pronto' && r.geradoEm) {
+    partes.push('ranqueado em ' + quandoGerado(r.geradoEm) + (r.origem ? ' · ' + (ORIGENS[r.origem] ?? r.origem) : '') + (detalhe && r.custoUsd != null ? ' · ' + custoTexto(r.custoUsd) : ''));
+  } else if (!r.gerando && !r.pendente && !r.parado) partes.push('Ainda não há ranking: ele sai depois da próxima rodada diária.');
   return partes.join(' · ');
 }
 
 // O que aconteceu com um pedido de "ranquear agora". O servidor não gera na hora: um relógio pega o pedido e
 // espera a rodada e a fila pararem, então `pendente` pode durar minutos. Se as IAs falharem, `geradoEm` não
 // muda nunca: o pedido acaba quando `pendente` e `gerando` voltam a false depois de terem sido true.
-export function andamentoDoPedido(geradoEmAntes, r, viuAndamento) {
+// `reaberto`: o ranking não estava parado na hora do pedido, ou já foi visto fora desse estado depois dele.
+// Sem isso, um pedido feito com o ranking parado seria dado como falho antes de o servidor reagir.
+export function andamentoDoPedido(geradoEmAntes, r, viuAndamento, reaberto = true) {
   if (!r) return 'esperando';
   if (r.geradoEm && r.geradoEm !== geradoEmAntes) return 'cumprido';
-  if (r.gerando || r.pendente) return 'esperando';
+  if (r.gerando) return 'esperando';
+  if (r.parado) return reaberto ? 'falhou' : 'esperando';
+  if (r.pendente) return 'esperando';
   return viuAndamento ? 'falhou' : 'esperando';
 }
 

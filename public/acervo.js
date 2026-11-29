@@ -217,11 +217,12 @@ async function abrir(id) {
 // ---- Ranking: lista ordenada acima do grafo. Clicar numa linha abre o mesmo detalhe do nó e mostra os
 // motivos dos membros. Enquanto a rota não existir no servidor (404) a seção fica escondida.
 let ranking = null, rankingExiste = true, pedidoFeito = false, avisoRanking = '';
-let geradoAntesDoPedido = null, viuAndamento = false;
+let geradoAntesDoPedido = null, viuAndamento = false, reaberto = true, pedidoEm = 0;
+const ESPERA_MAXIMA_MS = 15 * 60_000; // depois disso o pedido é dado por perdido, em vez de ficar preso
 const abertas = new Set();
 
 function linhaDoRanking(i, criterios) {
-  const li = el('li', 'rk-item');
+  const li = el('li', 'rk-item' + (i.estado === 'morta' ? ' morta' : ''));
   const b = el('button', 'rk-linha');
   b.type = 'button';
   const seta = setaDe(i.variacao);
@@ -270,10 +271,12 @@ function desenharRanking() {
   const secao = $('#ranking');
   secao.hidden = !rankingExiste;
   if (!rankingExiste) return;
-  const estado = ranking ? estadoDoRanking(ranking) : 'Não consegui ler o ranking.';
+  const estado = ranking ? estadoDoRanking(ranking, { detalhe: true }) : 'Não consegui ler o ranking.';
   const esperando = pedidoFeito && !(ranking?.gerando || ranking?.pendente);
   $('#ranking-estado').textContent = avisoRanking || (esperando ? 'pedido feito · ' + estado : estado);
-  $('#ranquear').disabled = pedidoFeito || !!(ranking?.gerando || ranking?.pendente);
+  // Parado, o pedido pendente não anda sozinho: o botão é justamente o que reabre.
+  $('#ranquear').disabled = pedidoFeito || !!(ranking?.gerando || (ranking?.pendente && !ranking?.parado));
+  $('#ranking-estado').classList.toggle('erro', !avisoRanking && !!ranking?.parado && !ranking?.gerando);
   const ideias = ranking?.ideias ?? [], criterios = ranking?.criterios ?? [];
   const cab = $('#ranking-cab'), lista = $('#ranking-lista');
   cab.hidden = lista.hidden = !ideias.length;
@@ -296,10 +299,13 @@ async function atualizarRanking() {
     rankingExiste = r.existe;
     if (r.dados) {
       if (pedidoFeito) {
-        if (r.dados.gerando || r.dados.pendente) viuAndamento = true;
-        const andamento = andamentoDoPedido(geradoAntesDoPedido, r.dados, viuAndamento);
+        if (!r.dados.parado) { reaberto = true; if (r.dados.pendente) viuAndamento = true; }
+        if (r.dados.gerando) viuAndamento = true;
+        let andamento = andamentoDoPedido(geradoAntesDoPedido, r.dados, viuAndamento, reaberto);
+        if (andamento === 'esperando' && Date.now() - pedidoEm > ESPERA_MAXIMA_MS) andamento = 'perdido';
         if (andamento !== 'esperando') pedidoFeito = false;
-        if (andamento === 'falhou') avisoRanking = 'Não saiu ranking novo: as IAs não deram notas válidas. Tente de novo.';
+        if (andamento === 'falhou') avisoRanking = 'Não saiu ranking novo' + (r.dados.ultimaFalha?.motivo ? ': ' + r.dados.ultimaFalha.motivo : ': as IAs não deram notas válidas.') + ' Tente de novo.';
+        if (andamento === 'perdido') avisoRanking = 'O pedido não teve resposta em 15 minutos. Tente de novo.';
       }
       ranking = r.dados;
     }
@@ -313,7 +319,7 @@ $('#ranquear').onclick = async () => {
   avisoRanking = '';
   let r;
   try { r = await fetch('/api/ranking/refazer', { method: 'POST' }); } catch { r = null; }
-  if (r && (r.ok || r.status === 202)) { pedidoFeito = true; viuAndamento = false; geradoAntesDoPedido = ranking?.geradoEm ?? null; }
+  if (r && (r.ok || r.status === 202)) { pedidoFeito = true; viuAndamento = false; reaberto = !ranking?.parado; pedidoEm = Date.now(); geradoAntesDoPedido = ranking?.geradoEm ?? null; }
   else avisoRanking = 'Não deu para pedir o ranking' + (r ? `: ${(await r.json().catch(() => ({}))).erro ?? 'erro ' + r.status}` : ': sem conexão com o servidor.');
   desenharRanking();
   atualizarRanking();
