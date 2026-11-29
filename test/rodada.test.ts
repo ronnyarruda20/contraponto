@@ -186,6 +186,25 @@ describe('rodada diária', () => {
     expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/debates/) });
   });
 
+  it('dia que falha sempre: refaz no máximo 3 vezes e depois para de gastar', async () => {
+    await chegam('t1', 't2');
+    const cli = clienteRodada({ curador: () => 'isso não é json' });
+    const r = montar(cli, '2026-12-11');
+    for (let i = 0; i < 3; i++) {
+      const chamada = await r.diaria();
+      expect(chamada.nova).toBe(true);
+      await r.aguardar(chamada.rodada.id);
+      expect((await r.ultima())!.estado).toBe('falhou');
+    }
+    expect((await r.ultima())!.tentativas).toBe(3);
+    const triagens = cli.chamadas.triagem;
+    const quarta = await r.diaria();
+    expect(quarta.nova).toBe(false);
+    expect(quarta.rodada).toMatchObject({ estado: 'falhou', tentativas: 3 });
+    await r.aguardar(quarta.rodada.id);
+    expect(cli.chamadas.triagem).toBe(triagens);
+  });
+
   // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.
   it('custo da triagem usa o fator do horário: metade fora do pico, cheio no pico', async () => {
     await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;

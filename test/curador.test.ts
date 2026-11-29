@@ -93,4 +93,25 @@ describe('aplicarCurador (com banco)', () => {
     const tiposA = (await sql`SELECT tipo FROM ideia_evento WHERE ideia_id = ${a}`).map((x) => x.tipo);
     expect(tiposA).toEqual(['fundida_em']);
   });
+
+  it('callback "depois" que lança desfaz tudo: o acervo fica intacto', async () => {
+    const [{ id: rodada }] = await sql`INSERT INTO rodada (dia) VALUES ('2026-12-02') RETURNING id`;
+    const [{ id: x }] = await sql`INSERT INTO ideia (titulo, descricao) VALUES ('X', 'd') RETURNING id`;
+    const conta = async () => ({
+      ideias: (await sql`SELECT count(*)::int n FROM ideia`)[0].n,
+      eventos: (await sql`SELECT count(*)::int n FROM ideia_evento`)[0].n,
+      forca: (await sql`SELECT forca FROM ideia WHERE id = ${x}`)[0].forca,
+    });
+    const antes = await conta();
+    let recebeu: unknown = null;
+    await expect(aplicarCurador(sql, Number(rodada), {
+      relatorio: 'r', descartes: [], destaques: ['n1'],
+      operacoes: [
+        { op: 'criar', ref: 'n1', titulo: 'Nova 2', descricao: 'D', teste: 't', motivo: 'm', itens: [], relacoes: [] },
+        { op: 'reforcar', ideia: Number(x), motivo: 'm', itens: [] },
+      ],
+    }, async (_tx, resultado) => { recebeu = resultado; throw new Error('falha no depois'); })).rejects.toThrow('falha no depois');
+    expect(recebeu).toMatchObject({ contagens: { nasceram: 1, reforcadas: 1 }, destaques: [{ titulo: 'Nova 2' }] });
+    expect(await conta()).toEqual(antes);
+  });
 });

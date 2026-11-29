@@ -1,5 +1,6 @@
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono, type MiddlewareHandler } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
@@ -36,6 +37,7 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     : async (c) => c.json({ erro: 'entrada desligada: defina ENTRADA_TOKEN' }, 503);
   app.use('/api/entrada/*', token);
   app.use('/api/rodadas/*', token);
+  app.use('/api/entrada/itens', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ erro: 'lote grande demais' }, 413) }));
 
   app.post('/api/entrada/itens', async (c) => {
     const v = validarEntrada(await c.req.json().catch(() => null));
@@ -140,10 +142,12 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
 
   const EFEITOS: Efeito[] = ['reforca', 'contesta', 'mata'];
   app.post('/api/ideias/:id/resultado', async (c) => {
+    const idIdeia = c.req.param('id');
+    if (!/^\d{1,18}$/.test(idIdeia)) return c.notFound();
     const { texto, efeito } = await c.req.json<{ texto?: string; efeito?: string }>().catch(() => ({}) as { texto?: string; efeito?: string });
     const t = String(texto ?? '').trim().slice(0, 2000);
     if (!t || !EFEITOS.includes(efeito as Efeito)) return c.json({ erro: 'texto e efeito (reforca, contesta ou mata) são obrigatórios' }, 400);
-    const ok = await registrarResultadoTeste(sql, Number(c.req.param('id')), t, efeito as Efeito);
+    const ok = await registrarResultadoTeste(sql, Number(idIdeia), t, efeito as Efeito);
     return ok ? c.json({ ok: true }) : c.notFound();
   });
 

@@ -20,11 +20,12 @@ export type FioRodada = { chave: string; ideiaId: number | null; titulo: string;
 export type Rodada = {
   id: number; dia: string; estado: 'triando' | 'divergindo' | 'debatendo' | 'convergindo' | 'pronta' | 'vazia' | 'falhou'; motivo: string | null;
   itensConsiderados: number; itensTriados: { id: number; motivo: string }[]; candidatas: Candidata[]; fios: FioRodada[];
-  custoTriagem: number | null; custoBrainstorm: number | null; custoCurador: number | null; relatorio: Relatorio | null; criadaEm: Date; concluidaEm: Date | null;
+  custoTriagem: number | null; custoBrainstorm: number | null; custoCurador: number | null; relatorio: Relatorio | null; tentativas: number; criadaEm: Date; concluidaEm: Date | null;
 };
 
 const ZERO: Contagens = { nasceram: 0, reforcadas: 0, contestadas: 0, fundidas: 0, mudaram: 0, morreram: 0 };
 const MAX_ITENS_TRIAGEM = 400;
+const MAX_TENTATIVAS_DIA = 3;
 
 export function membrosRodada(modelo: string): NovoMembro[] {
   const base = { comprimento: 'medio' as const, modelo, raciocinio: false };
@@ -47,7 +48,7 @@ function paraRodada(l: Record<string, any>, fios: FioRodada[]): Rodada {
     id: Number(l.id), dia: String(l.dia_txt), estado: l.estado, motivo: l.motivo,
     itensConsiderados: l.itens_considerados, itensTriados: l.itens_triados ?? [], candidatas: l.candidatas ?? [], fios,
     custoTriagem: num(l.custo_triagem), custoBrainstorm: num(l.custo_brainstorm), custoCurador: num(l.custo_curador),
-    relatorio: l.relatorio, criadaEm: l.criada_em, concluidaEm: l.concluida_em,
+    relatorio: l.relatorio, tentativas: l.tentativas, criadaEm: l.criada_em, concluidaEm: l.concluida_em,
   };
 }
 
@@ -209,10 +210,12 @@ export function criarRodadas(dep: {
       if (e instanceof ErroJSON) await marcar(id, { custo_curador: await custo(e.uso, modelos.forte) });
       throw new Error(`curador falhou: ${(e as Error).message}`);
     }
-    const custoCurador = await custo(cur.uso, modelos.forte); // antes de aplicar: depois do commit do acervo só resta marcar a rodada
-    const aplicado = await aplicarCurador(sql, id, cur.valor);
-    const relatorio: Relatorio = { texto: cur.valor.relatorio, contagens: aplicado.contagens, destaques: aplicado.destaques, notas, descartes: cur.valor.descartes };
-    await marcar(id, { estado: 'pronta', concluida_em: new Date(), custo_curador: custoCurador, relatorio: sql.json(relatorio) });
+    const custoCurador = await custo(cur.uso, modelos.forte);
+    // O acervo e a marca "pronta" valem juntos: se a marca falhar, o acervo volta atrás e o refazer não duplica nada.
+    await aplicarCurador(sql, id, cur.valor, async (tx, aplicado) => {
+      const relatorio: Relatorio = { texto: cur.valor.relatorio, contagens: aplicado.contagens, destaques: aplicado.destaques, notas, descartes: cur.valor.descartes };
+      await tx`UPDATE rodada SET estado = 'pronta', concluida_em = ${new Date()}, custo_curador = ${custoCurador}, relatorio = ${tx.json(relatorio as never)} WHERE id = ${id}`;
+    });
   }
 
   function disparar(id: number) {
@@ -238,10 +241,10 @@ export function criarRodadas(dep: {
       const [existente] = await sql`SELECT id, estado FROM rodada WHERE dia = ${dia}`;
       const id = Number(existente.id);
       if (existente.estado === 'falhou') {
-        // Reivindica o refazer numa instrução só: de duas chamadas ao mesmo tempo, só uma ganha.
+        // Reivindica o refazer numa instrução só: de duas chamadas ao mesmo tempo, só uma ganha. O teto de tentativas segura a causa que não passa (sem crédito, modelo que recusa).
         const [ganha] = await sql`
-          UPDATE rodada SET estado = 'triando', motivo = NULL, candidatas = '[]'::jsonb, relatorio = NULL, concluida_em = NULL, criada_em = now()
-          WHERE id = ${id} AND estado = 'falhou' RETURNING id`;
+          UPDATE rodada SET estado = 'triando', motivo = NULL, candidatas = '[]'::jsonb, relatorio = NULL, concluida_em = NULL, criada_em = now(), tentativas = tentativas + 1
+          WHERE id = ${id} AND estado = 'falhou' AND tentativas < ${MAX_TENTATIVAS_DIA} RETURNING id`;
         if (ganha) {
           // Refaz do zero: os fios da tentativa anterior saem (as notas vão junto, por cascata); as salas ficam, como registro.
           await sql`DELETE FROM rodada_fio WHERE rodada_id = ${id}`;

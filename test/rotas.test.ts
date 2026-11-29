@@ -96,6 +96,22 @@ describe('entrada e rodada (token)', () => {
     expect((await app.request('/api/rodadas/ultima', comToken())).status).toBe(200);
   });
 
+  it('lote acima de 8 MB: 413', async () => {
+    const corpo = JSON.stringify({ origem: 'coletor', itens: [{ id_origem: 'grande', titulo: 'x', resumo: 'y'.repeat(8 * 1024 * 1024 + 10) }] });
+    const r = await app.request('/api/entrada/itens', comToken({ method: 'POST', body: corpo }));
+    expect(r.status).toBe(413);
+    expect(await r.json()).toEqual({ erro: 'lote grande demais' });
+  });
+
+  it('bearer errado: 401; sem ENTRADA_TOKEN configurado: 503', async () => {
+    const errado = { headers: { authorization: 'Bearer errado' } };
+    expect((await app.request('/api/entrada/itens', { method: 'POST', body: '{}', ...errado })).status).toBe(401);
+    expect((await app.request('/api/rodadas/ultima', errado)).status).toBe(401);
+    const semToken = criarApp({ sql, executor: criarExecutor({ sql, cliente: clienteRodada() }), cfg: { ...cfg, entradaToken: null }, rodadas });
+    expect((await semToken.request('/api/entrada/itens', { method: 'POST', body: '{}', headers: errado.headers })).status).toBe(503);
+    expect((await semToken.request('/api/rodadas/ultima', errado)).status).toBe(503);
+  });
+
   it('lote inválido: 400 com o motivo', async () => {
     const r = await app.request('/api/entrada/itens', comToken({ method: 'POST', body: JSON.stringify({ origem: 'X Y', itens: [] }) }));
     expect(r.status).toBe(400);
@@ -111,5 +127,8 @@ describe('entrada e rodada (token)', () => {
     const ruim = await app.request(`/api/ideias/${id}/resultado`, comSessao({ method: 'POST', body: JSON.stringify({ texto: 'x', efeito: 'explode' }), headers: { 'content-type': 'application/json' } }));
     expect(ruim.status).toBe(400);
     expect((await app.request('/api/ideias/999999/resultado', comSessao({ method: 'POST', body: corpo, headers: { 'content-type': 'application/json' } }))).status).toBe(404);
+    for (const ruim of ['abc', '1e3', '-1', '99999999999999999999']) {
+      expect((await app.request(`/api/ideias/${ruim}/resultado`, comSessao({ method: 'POST', body: corpo, headers: { 'content-type': 'application/json' } }))).status).toBe(404);
+    }
   });
 });

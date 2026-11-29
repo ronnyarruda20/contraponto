@@ -105,7 +105,13 @@ export function validarCurador(dados: unknown, ideias: Map<number, EstadoIdeia>,
   return { relatorio: d.relatorio.trim().slice(0, 2000), destaques, operacoes, descartes };
 }
 
-export async function aplicarCurador(sql: Sql, rodadaId: number, saida: SaidaCurador) {
+export type ResultadoCurador = { contagens: Contagens; destaques: { id: number; titulo: string }[] };
+
+/** `depois` roda dentro da mesma transação, depois das operações: se lançar, o acervo volta ao que era. */
+export async function aplicarCurador(
+  sql: Sql, rodadaId: number, saida: SaidaCurador,
+  depois?: (tx: Sql, resultado: ResultadoCurador) => Promise<void>,
+): Promise<ResultadoCurador> {
   return sql.begin(async (tx) => {
     const contagens: Contagens = { nasceram: 0, reforcadas: 0, contestadas: 0, fundidas: 0, mudaram: 0, morreram: 0 };
     const novos = new Map<string, number>();
@@ -148,6 +154,8 @@ export async function aplicarCurador(sql: Sql, rodadaId: number, saida: SaidaCur
       ? (await tx`SELECT id, titulo FROM ideia WHERE id IN ${tx(ids)}`).map((d) => ({ id: Number(d.id), titulo: d.titulo as string }))
       : [];
     destaques.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
-    return { contagens, destaques };
-  });
+    const resultado = { contagens, destaques };
+    if (depois) await depois(tx as unknown as Sql, resultado);
+    return resultado;
+  }) as Promise<ResultadoCurador>;
 }

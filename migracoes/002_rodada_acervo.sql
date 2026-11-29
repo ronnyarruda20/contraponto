@@ -33,6 +33,7 @@ CREATE TABLE rodada (
   custo_brainstorm numeric,
   custo_curador numeric,
   relatorio jsonb,
+  tentativas int NOT NULL DEFAULT 1,
   criada_em timestamptz NOT NULL DEFAULT now(),
   concluida_em timestamptz
 );

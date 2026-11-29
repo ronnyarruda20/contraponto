@@ -6,7 +6,10 @@ export type ItemEntrada = {
 };
 
 const MAX_ITENS = 2000;
-const corta = (v: unknown, n: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, n) : '');
+// Postgres text recusa NUL; sem tirar, o lote inteiro falha e o coletor reenvia o mesmo lote para sempre.
+const corta = (v: unknown, n: number) => (typeof v === 'string' || typeof v === 'number' ? String(v).replace(/\u0000/g, '').trim().slice(0, n) : '');
+// Campos que vão numa linha só dentro dos prompts.
+const umaLinha = (v: unknown, n: number) => corta(v, n * 4).replace(/[\r\n]+/g, ' ').trim().slice(0, n);
 
 export function linkSeguro(v: unknown): string | null {
   if (typeof v !== 'string') return null;
@@ -17,7 +20,8 @@ export function linkSeguro(v: unknown): string | null {
 function data(v: unknown): Date | null {
   if (typeof v !== 'string' && typeof v !== 'number') return null;
   const d = new Date(v);
-  return Number.isNaN(d.getTime()) ? null : d;
+  const ano = d.getUTCFullYear();
+  return Number.isNaN(d.getTime()) || ano < 1970 || ano > 2100 ? null : d;
 }
 
 export function validarEntrada(corpo: unknown): { origem: string; itens: ItemEntrada[] } | { erro: string } {
@@ -30,11 +34,11 @@ export function validarEntrada(corpo: unknown): { origem: string; itens: ItemEnt
   for (const [i, bruto] of c.itens.entries()) {
     const x = (bruto ?? {}) as Record<string, unknown>;
     const idOrigem = corta(x.id_origem, 200);
-    const titulo = corta(x.titulo, 500);
+    const titulo = umaLinha(x.titulo, 500);
     if (!idOrigem || !titulo) return { erro: `item ${i}: id_origem e titulo são obrigatórios` };
     itens.push({
       idOrigem, titulo,
-      fonte: corta(x.fonte, 100), tema: corta(x.tema, 100), resumo: corta(x.resumo, 2000),
+      fonte: umaLinha(x.fonte, 100), tema: umaLinha(x.tema, 100), resumo: corta(x.resumo, 2000),
       link: linkSeguro(x.link), publicadoEm: data(x.publicado_em),
     });
   }

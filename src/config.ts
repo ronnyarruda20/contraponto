@@ -16,7 +16,7 @@ export function lerConfig(env: Record<string, string | undefined> = process.env)
   if (faltam.length) throw new Error(`faltam variáveis de ambiente: ${faltam.join(', ')}`);
   const segredo = env.SEGREDO_SESSAO!;
   if (segredo.length < 32) throw new Error('SEGREDO_SESSAO precisa de pelo menos 32 caracteres');
-  const entradaToken = env.ENTRADA_TOKEN || null;
+  const entradaToken = env.ENTRADA_TOKEN?.trim() || null;
   if (entradaToken && entradaToken.length < 32) throw new Error('ENTRADA_TOKEN precisa de pelo menos 32 caracteres');
   return {
     databaseUrl: env.DATABASE_URL!,
