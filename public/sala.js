@@ -5,6 +5,7 @@ const membros = JSON.parse(new DOMParser().parseFromString(bruto, 'text/html').d
 const porId = Object.fromEntries(membros.map((m) => [m.id, m]));
 const $ = (s) => document.querySelector(s);
 const falas = [];
+const vistas = new Set();
 
 const corDe = (f) => (f.salaMembroId && porId[f.salaMembroId]?.cor) || '#A99BFF';
 const dinheiro = (v) => 'US$ ' + v.toFixed(4).replace('.', ',');
@@ -51,6 +52,8 @@ function redesenharHistorico() {
 }
 
 function novaFala(f) {
+  if (vistas.has(f.id)) return;
+  vistas.add(f.id);
   falas.push(f);
   mostrarAtual(f);
   destacar(f.salaMembroId);
