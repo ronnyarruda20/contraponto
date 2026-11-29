@@ -1,0 +1,90 @@
+/* Três visuais, trocados por [data-tema] no <html>: sem atributo é o Palco (o de sempre); "vidro" é o calmo,
+   de vidro e aurora; "comando" é a central de comando. Só cores, formas e tipografia: nenhum tema muda
+   posição nem comportamento. Luz girando só em quem fala ou pensa, para a tela poder ficar ligada o dia todo. */
+
+/* ============ Vidro ============ */
+:root[data-tema="vidro"] {
+  --fundo-centro: #17131F; --fundo-borda: #050409; --vidro: rgba(255,255,255,.035); --vidro-forte: rgba(255,255,255,.065);
+  --linha: rgba(255,255,255,.08); --serif: 'Instrument Serif', ui-serif, Georgia, serif;
+}
+:root[data-tema="vidro"] body { background: radial-gradient(ellipse at 50% 18%, var(--fundo-centro), var(--fundo-borda) 62%) fixed; }
+:root[data-tema="vidro"] .vidro { backdrop-filter: blur(26px); }
+:root[data-tema="vidro"] .orbe-corpo { isolation: isolate; color: rgba(255,255,255,.94); font-weight: 500;
+  background:
+    radial-gradient(circle at 32% 24%, rgba(255,255,255,.6), rgba(255,255,255,0) 32%),
+    radial-gradient(circle at 72% 80%, color-mix(in srgb, var(--cor) 85%, #fff), transparent 58%),
+    radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--cor) 50%, #0B0814), #0B0814 80%);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.24), inset 0 -12px 26px rgba(0,0,0,.5); }
+:root[data-tema="vidro"] .orbe-luz { opacity: .45; }
+/* luz líquida dentro do orbe */
+:root[data-tema="vidro"] .orbe-corpo::before { content: ''; position: absolute; inset: -22%; z-index: -1; border-radius: 50%; opacity: 0; filter: blur(9px);
+  background: conic-gradient(from 0deg, var(--cor), transparent 24%, color-mix(in srgb, var(--cor) 45%, #7FB2FF) 50%, transparent 72%, var(--cor)); transition: opacity .6s; }
+:root[data-tema="vidro"] .orbe.falando .orbe-corpo::before, :root[data-tema="vidro"] .orbe.pensando .orbe-corpo::before { opacity: .95; animation: gira 3.4s linear infinite; }
+:root[data-tema="vidro"] .orbe.falando .orbe-corpo { box-shadow: inset 0 0 0 1px rgba(255,255,255,.4), inset 0 -12px 26px rgba(0,0,0,.35); }
+/* anel de aurora no lugar do contorno branco */
+:root[data-tema="vidro"] .orbe.falando::after { inset: -8px; border: 0; opacity: 1; animation: gira 5s linear infinite;
+  background: conic-gradient(from 0deg, var(--cor), #7FB2FF, #FF6FA8, #FFB547, var(--cor));
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); }
+:root[data-tema="vidro"] .orbe.falando::before { inset: -10px; box-shadow: 0 0 80px color-mix(in srgb, var(--cor) 55%, transparent); }
+:root[data-tema="vidro"] .orbe.pensando::after { border-width: 2px; inset: -8px; }
+:root[data-tema="vidro"] .guia { stroke: rgba(255,255,255,.04); }
+:root[data-tema="vidro"] .fundo-voz { background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--cor, #291750) 15%, transparent), transparent 46%); }
+:root[data-tema="vidro"] .fala-atual .autor, :root[data-tema="vidro"] .tela-fala .autor, :root[data-tema="vidro"] .palco-legenda strong { font: italic 400 21px/1.2 var(--serif); letter-spacing: .01em; }
+:root[data-tema="vidro"] .fala-atual p.texto { font-size: 24px; line-height: 1.5; }
+:root[data-tema="vidro"] .fala-atual { border-color: var(--linha); padding: 28px 32px; }
+:root[data-tema="vidro"] .titulo-sala, :root[data-tema="vidro"] .tela-titulo { font-weight: 400; letter-spacing: -.015em; }
+:root[data-tema="vidro"] .tela-selo { background: transparent; border: 1px solid var(--linha); }
+:root[data-tema="vidro"] .tela.vivo .tela-selo { border-color: transparent; background: linear-gradient(90deg, #3EE6C4, #7FB2FF); }
+:root[data-tema="vidro"] .tela.vivo, :root[data-tema="vidro"] .tela { border-color: var(--linha); }
+:root[data-tema="vidro"] .fala-atual .proximo { border-top: 0; justify-self: start; display: inline-flex; padding: 6px 14px; border-radius: 999px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--cor-proximo) 26%, transparent), rgba(127,178,255,.16), rgba(255,111,168,.14)); }
+
+/* ============ Comando ============ */
+:root[data-tema="comando"] {
+  --fundo-centro: #0A1A2B; --fundo-borda: #03070D; --texto: #D9F4FF; --mudo: #6C8EA3; --ciano: #38E1FF;
+  --vidro: rgba(56,225,255,.04); --vidro-forte: rgba(56,225,255,.10); --linha: rgba(56,225,255,.24);
+  --acao: linear-gradient(90deg, #38E1FF, #7C9BFF);
+}
+:root[data-tema="comando"] body {
+  background:
+    linear-gradient(rgba(56,225,255,.045) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(90deg, rgba(56,225,255,.045) 1px, transparent 1px) 0 0 / 44px 44px,
+    radial-gradient(ellipse at 50% 30%, var(--fundo-centro), var(--fundo-borda) 70%);
+  background-attachment: fixed; }
+:root[data-tema="comando"] .vidro { border-radius: 6px; backdrop-filter: none; box-shadow: inset 0 0 0 1px rgba(56,225,255,.05); }
+:root[data-tema="comando"] :is(.botao, .botao-fantasma, .pilula, .nav, .palco-modelos, .palco-modelos button, .som, .tela-selo, .fila-nota, .compositor, input, textarea, select) { border-radius: 4px; }
+:root[data-tema="comando"] :is(.marca, .tela-titulo, .fila h2, .fila-contagem) { font-family: var(--mono); letter-spacing: .02em; }
+:root[data-tema="comando"] .titulo-sala { font-family: var(--mono); font-size: clamp(20px, 2.6vw, 28px); letter-spacing: .01em; }
+:root[data-tema="comando"] .orbe-corpo { background: #071320; color: var(--cor); font-family: var(--mono); animation: none;
+  box-shadow: inset 0 0 0 4px var(--cor), inset 0 0 22px color-mix(in srgb, var(--cor) 35%, transparent); }
+:root[data-tema="comando"] .orbe-luz { display: none; }
+:root[data-tema="comando"] .orbe.falando .orbe-corpo { box-shadow: inset 0 0 0 5px var(--cor), inset 0 0 36px color-mix(in srgb, var(--cor) 60%, transparent); }
+:root[data-tema="comando"] .orbe.falando::after { inset: -11px; border: 2px dashed var(--cor); opacity: .9; animation: gira 7s linear infinite; }
+:root[data-tema="comando"] .orbe.falando::before { inset: -4px; box-shadow: 0 0 46px color-mix(in srgb, var(--cor) 70%, transparent); }
+:root[data-tema="comando"] .orbe.pensando::after { border-style: dotted; }
+:root[data-tema="comando"] .orbe.citado .orbe-corpo { box-shadow: inset 0 0 0 6px var(--cor), inset 0 0 30px color-mix(in srgb, var(--cor) 55%, transparent); }
+:root[data-tema="comando"] .assento-vazio { border-style: dotted; }
+:root[data-tema="comando"] .guia { stroke: rgba(56,225,255,.22); stroke-dasharray: 2 7; }
+:root[data-tema="comando"] .raio, :root[data-tema="comando"] .fio-linha { stroke-dasharray: 7 5; }
+:root[data-tema="comando"] :is(.fala-atual .autor, .tela-fala .autor, .palco-legenda strong, .orbe-nome) { font-family: var(--mono); font-weight: 500; text-transform: uppercase; letter-spacing: .08em; font-size: 12px; }
+:root[data-tema="comando"] :is(.fala-atual .autor, .tela-fala .autor)::before { content: '> '; opacity: .6; }
+:root[data-tema="comando"] .tela-selo { background: transparent; color: var(--ciano); }
+:root[data-tema="comando"] .tela-selo::before { content: '[ '; }
+:root[data-tema="comando"] .tela-selo::after { content: ' ]'; }
+:root[data-tema="comando"] .tela.vivo .tela-selo { color: #03070D; background: var(--ciano); }
+:root[data-tema="comando"] .tela.vivo { border-color: var(--ciano); }
+:root[data-tema="comando"] .ponto.vivo, :root[data-tema="comando"] .som[aria-pressed="true"] { background: var(--ciano); box-shadow: 0 0 10px var(--ciano); }
+:root[data-tema="comando"] .fundo-voz { background: radial-gradient(ellipse at 50% 30%, color-mix(in srgb, var(--cor, #0A1A2B) 11%, transparent), transparent 50%); }
+:root[data-tema="comando"] .trecho { border-radius: 0; height: 8px; }
+:root[data-tema="comando"] .palco-modelos button[aria-pressed="true"] { color: #03070D; background: var(--ciano); }
+
+/* ============ Nos dois temas novos: a fila vira trilha de etapas ============ */
+:root:is([data-tema="vidro"], [data-tema="comando"]) .fila-lista { gap: 0; }
+:root:is([data-tema="vidro"], [data-tema="comando"]) .fila-lista li { position: relative; margin-left: 5px; padding: 0 0 14px 20px; border-left: 1px solid var(--linha); }
+:root:is([data-tema="vidro"], [data-tema="comando"]) .fila-lista li:last-child { border-left-color: transparent; padding-bottom: 0; }
+:root:is([data-tema="vidro"], [data-tema="comando"]) .fila-lista li::before { content: ''; position: absolute; left: -5px; top: 4px; width: 9px; height: 9px; border-radius: 50%;
+  background: var(--fundo-borda); border: 1px solid var(--mudo); }
+:root:is([data-tema="vidro"], [data-tema="comando"]) .fila-lista li:first-child::before { border-color: #3EE6C4; background: #3EE6C4; box-shadow: 0 0 10px #3EE6C4; }
+:root[data-tema="comando"] .fila-lista li::before { border-radius: 0; }
+:root[data-tema="comando"] .fila-lista li:first-child::before { border-color: var(--ciano); background: var(--ciano); box-shadow: 0 0 10px var(--ciano); }

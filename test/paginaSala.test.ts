@@ -25,6 +25,15 @@ describe('página da sala: palco vivo', () => {
     expect(p).toContain('<script type="module" src="/sala.js"></script>');
   });
 
+  it('traz os três visuais para alternar e aplica o guardado antes de desenhar', () => {
+    expect([...p.matchAll(/data-tema-opcao="(\w+)"/g)].map((m) => m[1])).toEqual(['palco', 'vidro', 'comando']);
+    expect(p).toContain('<link rel="stylesheet" href="/palco/temas.css">');
+    expect(p).toContain('<script type="module" src="/palco/tema.js"></script>');
+    // O script do <head> só aceita os dois nomes conhecidos: nada do que está no navegador vira atributo livre.
+    expect(p).toContain("if(t==='vidro'||t==='comando')document.documentElement.dataset.tema=t");
+    expect(p.indexOf('dataset.tema=t')).toBeLessThan(p.indexOf('<body'));
+  });
+
   it('não emite mais as vozes prontas: quem cria os orbes é o navegador', () => {
     expect(p).not.toContain('class="voz"');
     expect(p).not.toContain('class="avatar"');
@@ -52,7 +61,7 @@ describe('arquivos do palco', () => {
   beforeAll(async () => { sql = await bancoDeTeste(); t = await appDeTeste(sql); });
   afterAll(() => sql.end());
 
-  it.each(['disposicoes.js', 'texto.js', 'motor.js', 'efeitos.js'])('serve /palco/%s como JavaScript', async (arquivo) => {
+  it.each(['disposicoes.js', 'texto.js', 'motor.js', 'efeitos.js', 'tema.js'])('serve /palco/%s como JavaScript', async (arquivo) => {
     const r = await t.app.request('/palco/' + arquivo);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toMatch(/javascript/);
@@ -63,6 +72,11 @@ describe('arquivos do palco', () => {
     expect(css.status).toBe(200);
     expect(css.headers.get('content-type')).toMatch(/css/);
     expect((await t.app.request('/palco/../../package.json')).status).not.toBe(200);
+    const temas = await (await t.app.request('/palco/temas.css')).text();
+    expect(temas).toContain(':root[data-tema="vidro"]');
+    expect(temas).toContain(':root[data-tema="comando"]');
+    // Tema é só aparência: não esconde nem reposiciona os ganchos da página.
+    expect(temas).not.toMatch(/#(atual|historico|acoes|compositor|estado|sintese)\b/);
   });
 
   it('o sala.js é módulo, importa o palco e não usa innerHTML com fala', async () => {

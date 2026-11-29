@@ -143,6 +143,7 @@ describe('página /ao-vivo', () => {
     expect(p).toContain('/palco/ao-vivo.css');
     expect(p).toContain('<body class="aovivo-corpo">');
     expect(p).not.toContain('id="compositor"');
+    expect([...p.matchAll(/data-tema-opcao="(\w+)"/g)].map((m) => m[1])).toEqual(['palco', 'vidro', 'comando']);
     expect(p).toContain('<aside class="vidro fila" id="fila" aria-label="Fila de análise" hidden></aside>');
     expect(p).toContain('<button type="button" class="som" id="som" aria-pressed="false">som desligado</button>');
     expect(p).toContain('<a class="nav ativo" href="/ao-vivo">Ao vivo</a>');

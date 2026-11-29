@@ -20,6 +20,13 @@ ${topo('aovivo')}
 </main>
 <footer class="faixa-barra">
   <div class="faixa" id="faixa" aria-label="Estado do sistema"></div>
-  <button type="button" class="som" id="som" aria-pressed="false">som desligado</button>
-</footer>`, html`<script type="module" src="/palco/ao-vivo.js"></script>`, 'aovivo-corpo');
+  <div class="faixa-controles">
+    <div class="palco-modelos" id="temas" role="group" aria-label="Visual">
+      <button type="button" data-tema-opcao="palco" aria-pressed="true">Palco</button>
+      <button type="button" data-tema-opcao="vidro" aria-pressed="false">Vidro</button>
+      <button type="button" data-tema-opcao="comando" aria-pressed="false">Comando</button>
+    </div>
+    <button type="button" class="som" id="som" aria-pressed="false">som desligado</button>
+  </div>
+</footer>`, html`<script type="module" src="/palco/tema.js"></script><script type="module" src="/palco/ao-vivo.js"></script>`, 'aovivo-corpo');
 }

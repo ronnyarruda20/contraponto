@@ -34,6 +34,7 @@ body.aovivo-corpo .topo { padding: 14px 28px; }
 
 .faixa-barra { display: flex; gap: 16px; align-items: center; justify-content: space-between; padding: 8px 28px 12px; border-top: 1px solid var(--linha); }
 .faixa { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; font: 13px var(--mono); min-width: 0; }
+.faixa-controles { flex: none; display: flex; gap: 10px; align-items: center; }
 .som { flex: none; border: 1px solid var(--linha); border-radius: 999px; padding: 6px 14px; font: 500 13px var(--sans); color: var(--mudo); background: transparent; cursor: pointer; }
 .som[aria-pressed="true"] { color: var(--escuro); background: #3EE6C4; border-color: transparent; }
 .som.pede-clique { color: var(--escuro); background: #FFB547; border-color: transparent; }
