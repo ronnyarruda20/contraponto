@@ -100,3 +100,36 @@ export function formatarIdeia(i: IdeiaApi) {
     relacoes: i.relacoes,
   };
 }
+
+// ---- Síntese e exportação (Plano 7)
+export const CORTE_EXPORTACAO = 30_000;
+
+export type SinteseApi = {
+  sintese: {
+    conteudo: { acordos: string[]; divergencias: string[]; veredito: string };
+    notas: { salaMembroId: number; nome: string; nota: number | null; motivo: string }[];
+    media: number | null; isolados: number[]; custoUsd: number | null; criadaEm: string; ateFalaId: number | null;
+  } | null;
+  andamento: 'gerando' | 'falhou' | null;
+  motivo: string | null;
+};
+
+export function formatarSintese(e: SinteseApi) {
+  const s = e.sintese;
+  return {
+    andamento: e.andamento,
+    ...(e.motivo ? { motivo: e.motivo } : {}),
+    sintese: s
+      ? {
+        acordos: s.conteudo.acordos, divergencias: s.conteudo.divergencias, veredito: s.conteudo.veredito,
+        placar: s.notas.map((n) => ({ nome: n.nome, nota: n.nota, motivo: n.motivo, isolado: s.isolados.includes(n.salaMembroId) })),
+        media: s.media, custoUsd: s.custoUsd, criadaEm: s.criadaEm, ateFalaId: s.ateFalaId,
+      }
+      : null,
+  };
+}
+
+export function cortarExportacao(md: string): string {
+  if (md.length <= CORTE_EXPORTACAO) return md;
+  return `${md.slice(0, CORTE_EXPORTACAO)}\n\n[exportação cortada: mostrei 30.000 de ${md.length} caracteres. O .md inteiro sai pelo botão "Exportar .md" da sala.]`;
+}

@@ -3,8 +3,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { ErroApi, type Api } from './api.js';
 import {
-  formatarAcervo, formatarIdeia, formatarRodada, formatarSala, formatarSalas,
-  type GrafoApi, type IdeiaApi, type ResumoSalaApi, type RodadaApi, type SalaComFalas,
+  cortarExportacao, formatarAcervo, formatarIdeia, formatarRodada, formatarSala, formatarSalas, formatarSintese,
+  type GrafoApi, type IdeiaApi, type ResumoSalaApi, type RodadaApi, type SalaComFalas, type SinteseApi,
 } from './formato.js';
 
 export type Relogio = { agora: () => number; dormir: (ms: number) => Promise<void> };
@@ -13,10 +13,10 @@ const RELOGIO_REAL: Relogio = { agora: Date.now, dormir: (ms) => new Promise((ok
 /** Só leem: o .claude/settings.json libera estas sem perguntar. */
 export const LEITURA = [
   'listar_salas', 'ver_sala', 'esperar_sala', 'ver_ultima_rodada', 'ver_acervo', 'ver_ideia',
-  'saude', 'diagnostico', 'ver_ajustes', 'ver_precos',
+  'saude', 'diagnostico', 'ver_ajustes', 'ver_precos', 'ver_sintese', 'exportar_sala',
 ] as const;
 /** Gastam crédito da DeepSeek: a descrição começa com 💰. */
-export const GASTAM = ['iniciar_sala', 'mais_uma_rodada', 'mandar_mensagem', 'disparar_rodada_diaria'] as const;
+export const GASTAM = ['iniciar_sala', 'mais_uma_rodada', 'mandar_mensagem', 'disparar_rodada_diaria', 'sintetizar_sala', 'consultar_sala'] as const;
 /** Mudam algo sem gastar crédito. */
 export const MUDAM = [
   'criar_sala', 'pausar_sala', 'encerrar_sala', 'pular_membro', 'enviar_itens', 'registrar_resultado', 'mudar_ajuste', 'cadastrar_preco',
@@ -32,6 +32,7 @@ const ESPERA_PASSO_MS = 2000;
 const ESPERA_MAX_S = 50;
 // Maior id que a rota aceita: lê só o estado da sala, sem falas.
 const SEM_FALAS = '?desde=999999999999999';
+const CONSULTA_MAX_MS = 8 * 60_000;
 
 type Resultado = { content: { type: 'text'; text: string }[]; isError?: boolean };
 const resposta = (t: string, erro = false): Resultado => ({ content: [{ type: 'text', text: t }], ...(erro ? { isError: true } : {}) });
@@ -61,7 +62,46 @@ export async function esperarSala(api: Api, id: number, op: { desde?: number; no
   }
 }
 
+type Consulta = {
+  titulo: string; assuntos: { titulo: string; texto: string }[];
+  membros?: { nome: string; papel: string; personalidade?: string; modelo?: string; raciocinio?: boolean }[]; rodadas?: number;
+};
+
+/**
+ * Cria a sala, começa e lê a cada 2 s até ela sair de "rodando" e a síntese sair de "gerando" (pronta ou falhou).
+ * Passou de 8 minutos: devolve o id e o estado para seguir com esperar_sala e ver_sintese.
+ */
+export async function consultarSala(api: Api, a: Consulta, relogio: Relogio) {
+  const fim = relogio.agora() + CONSULTA_MAX_MS;
+  const { id: salaId } = await api.post<{ id: number }>('/api/salas', { ...a, rodadas: a.rodadas ?? 2 });
+  await api.post(`/api/salas/${salaId}/iniciar`);
+  for (;;) {
+    const { sala } = await api.get<SalaComFalas>(`/api/salas/${salaId}${SEM_FALAS}`);
+    const base = { salaId, estado: sala.estado, motivoPausa: sala.motivoPausa };
+    if (sala.estado !== 'rodando') {
+      const e = await api.get<SinteseApi>(`/api/salas/${salaId}/sintese`);
+      if (e.andamento !== 'gerando') {
+        const custoUsd = (await api.get<ResumoSalaApi[]>('/api/salas')).find((s) => s.id === salaId)?.custoUsd ?? null;
+        // Só o fim das rodadas gera síntese sozinho: parada por falha ou eco volta sem ela.
+        const sem = !e.sintese && !e.andamento ? { aviso: 'a sala parou sem síntese (veja motivoPausa e ver_sala); siga com iniciar_sala ou peça sintetizar_sala' } : {};
+        return { ...base, custoUsd, ...formatarSintese(e), ...sem };
+      }
+    }
+    const restante = fim - relogio.agora();
+    if (restante <= 0) return { ...base, aviso: 'passou de 8 minutos: continue com esperar_sala e ver_sintese usando o salaId' };
+    await relogio.dormir(Math.min(ESPERA_PASSO_MS, restante));
+  }
+}
+
 const id = (o: string) => z.number().int().positive().describe(o);
+const ASSUNTOS = z.array(z.object({ titulo: z.string().min(1).max(200), texto: z.string().min(1) })).min(1);
+const MEMBROS = z.array(z.object({
+  nome: z.string().min(1).max(40),
+  papel: z.string().min(1).max(300),
+  personalidade: z.string().max(1000).optional(),
+  modelo: z.string().optional(),
+  raciocinio: z.boolean().optional(),
+})).min(2).max(8);
 
 export function criarServidorMcp(api: Api, relogio: Relogio = RELOGIO_REAL): McpServer {
   const s = new McpServer({ name: 'contraponto', version: '0.1.0' });
@@ -79,14 +119,8 @@ export function criarServidorMcp(api: Api, relogio: Relogio = RELOGIO_REAL): Mcp
     inputSchema: {
       titulo: z.string().min(1).max(200),
       rodadas: z.number().int().min(1).max(50).optional().describe('padrão: o ajuste rodadas_padrao'),
-      assuntos: z.array(z.object({ titulo: z.string().min(1).max(200), texto: z.string().min(1) })).min(1),
-      membros: z.array(z.object({
-        nome: z.string().min(1).max(40),
-        papel: z.string().min(1).max(300),
-        personalidade: z.string().max(1000).optional(),
-        modelo: z.string().optional(),
-        raciocinio: z.boolean().optional(),
-      })).min(2).max(8).optional().describe('nomes diferentes entre si; omita para usar os 3 padrão'),
+      assuntos: ASSUNTOS,
+      membros: MEMBROS.optional().describe('nomes diferentes entre si; omita para usar os 3 padrão'),
     },
   }, async (a) => rodar(async () => {
     const r = await api.post<{ id: number }>('/api/salas', a);
@@ -142,6 +176,41 @@ export function criarServidorMcp(api: Api, relogio: Relogio = RELOGIO_REAL): Mcp
     annotations: leitura,
   }, async ({ sala_id, desde_fala, novas, segundos }) => rodar(() =>
     esperarSala(api, sala_id, { desde: desde_fala, novas: novas ?? 3, segundos: segundos ?? ESPERA_MAX_S }, relogio)));
+
+  // ---- Síntese e exportação
+  s.registerTool('ver_sintese', {
+    description: 'A síntese mais recente pronta da sala (acordos, divergências e veredito), o placar (nota de 0 a 10 e motivo de cada membro, '
+      + 'quem ficou isolado), a média e o custo; andamento diz se há uma "gerando" ou se a última "falhou" (com o motivo).',
+    inputSchema: { sala_id: id('id da sala') },
+    annotations: leitura,
+  }, async ({ sala_id }) => rodar(async () => formatarSintese(await api.get<SinteseApi>(`/api/salas/${sala_id}/sintese`))));
+
+  s.registerTool('exportar_sala', {
+    description: 'A sala inteira em Markdown (assuntos, membros, fio, síntese, placar e custo), cortada em 30.000 caracteres com aviso.',
+    inputSchema: { sala_id: id('id da sala') },
+    annotations: leitura,
+  }, async ({ sala_id }) => rodar(async () => cortarExportacao(await api.texto(`/api/salas/${sala_id}/exportar`))));
+
+  s.registerTool('sintetizar_sala', {
+    description: `${GASTA}Pede uma síntese nova (relator + uma nota por membro), em segundo plano; vale também para sala encerrada. `
+      + 'Erro 409 se já houver uma em andamento, 400 se a sala ainda não tem fala de membro. Leia com ver_sintese.',
+    inputSchema: { sala_id: id('id da sala') },
+  }, async ({ sala_id }) => rodar(async () => {
+    await api.post(`/api/salas/${sala_id}/sintetizar`);
+    return { ok: true, andamento: 'gerando', proximo: 'ver_sintese para ler quando ficar pronta' };
+  }));
+
+  s.registerTool('consultar_sala', {
+    description: `${GASTA}Roda uma sala de ponta a ponta: cria (sem membros, os 3 padrão; rodadas padrão 2), começa, espera as rodadas `
+      + 'e a síntese e devolve síntese, placar, custo e o salaId. Espera no máximo 8 minutos; se passar, devolve o salaId e o estado '
+      + 'para seguir com esperar_sala e ver_sintese.',
+    inputSchema: {
+      titulo: z.string().min(1).max(200),
+      assuntos: ASSUNTOS,
+      membros: MEMBROS.optional().describe('nomes diferentes entre si; omita para usar os 3 padrão'),
+      rodadas: z.number().int().min(1).max(50).optional().describe('padrão 2'),
+    },
+  }, async (a) => rodar(() => consultarSala(api, a, relogio)));
 
   // ---- Rodada diária e acervo
   s.registerTool('enviar_itens', {

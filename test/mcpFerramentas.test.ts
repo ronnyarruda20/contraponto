@@ -57,10 +57,10 @@ async function ok(name: string, args: Record<string, unknown> = {}) {
 }
 
 describe('lista de ferramentas', () => {
-  it('as 22 da spec; 💰 só nas que gastam; leitura marcada como só leitura', async () => {
+  it('as 26 da spec; 💰 só nas que gastam; leitura marcada como só leitura', async () => {
     const { tools } = await cliente.listTools();
     expect(tools.map((x) => x.name).sort()).toEqual([...LEITURA, ...GASTAM, ...MUDAM].sort());
-    expect(tools).toHaveLength(22);
+    expect(tools).toHaveLength(26);
     for (const x of tools) {
       expect(x.description!.includes('💰'), x.name).toBe((GASTAM as readonly string[]).includes(x.name));
       expect(x.annotations?.readOnlyHint === true, x.name).toBe((LEITURA as readonly string[]).includes(x.name));
