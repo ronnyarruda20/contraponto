@@ -1,18 +1,22 @@
 import { serveStatic } from '@hono/node-server/serve-static';
-import { Hono } from 'hono';
+import { Hono, type MiddlewareHandler } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
+import { registrarResultadoTeste, type Efeito } from '../db/acervo.js';
 import * as repo from '../db/repositorio.js';
+import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import type { Comprimento } from '../motor/prompt.js';
+import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
 import { criarAuth } from './auth.js';
 import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
+import { exigirToken } from './token.js';
 
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
 
-export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
-  const { sql, executor, cfg } = dep;
+export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas> }) {
+  const { sql, executor, cfg, rodadas } = dep;
   const app = new Hono();
   const { rotas, exigir } = criarAuth({ senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro });
 
@@ -26,6 +30,28 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
   app.use('/sala.js', serveStatic({ root: './public' }));
   app.get('/entrar', (c) => c.html(paginaEntrar(c.req.query('erro') === '1')));
   app.route('/', rotas);
+
+  const token: MiddlewareHandler = cfg.entradaToken
+    ? exigirToken(cfg.entradaToken)
+    : async (c) => c.json({ erro: 'entrada desligada: defina ENTRADA_TOKEN' }, 503);
+  app.use('/api/entrada/*', token);
+  app.use('/api/rodadas/*', token);
+
+  app.post('/api/entrada/itens', async (c) => {
+    const v = validarEntrada(await c.req.json().catch(() => null));
+    if ('erro' in v) return c.json({ erro: v.erro }, 400);
+    return c.json(await gravarItens(sql, v.origem, v.itens));
+  });
+
+  app.post('/api/rodadas/diaria', async (c) => {
+    const { rodada, nova } = await rodadas.diaria();
+    return c.json({ ...rodada, nova }, nova ? 202 : 200);
+  });
+
+  app.get('/api/rodadas/ultima', async (c) => {
+    const r = await rodadas.ultima();
+    return r ? c.json(r) : c.json({ erro: 'nenhuma rodada ainda' }, 404);
+  });
 
   app.use('*', exigir);
 
@@ -110,6 +136,15 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
     if (!s || !s.membros.some((m) => m.id === Number(salaMembroId))) return c.notFound();
     await executor.pular(id, Number(salaMembroId));
     return c.json({ ok: true });
+  });
+
+  const EFEITOS: Efeito[] = ['reforca', 'contesta', 'mata'];
+  app.post('/api/ideias/:id/resultado', async (c) => {
+    const { texto, efeito } = await c.req.json<{ texto?: string; efeito?: string }>().catch(() => ({}) as { texto?: string; efeito?: string });
+    const t = String(texto ?? '').trim().slice(0, 2000);
+    if (!t || !EFEITOS.includes(efeito as Efeito)) return c.json({ erro: 'texto e efeito (reforca, contesta ou mata) são obrigatórios' }, 400);
+    const ok = await registrarResultadoTeste(sql, Number(c.req.param('id')), t, efeito as Efeito);
+    return ok ? c.json({ ok: true }) : c.notFound();
   });
 
   return app;
