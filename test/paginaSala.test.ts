@@ -26,11 +26,11 @@ describe('página da sala: palco vivo', () => {
   });
 
   it('traz os três visuais para alternar e aplica o guardado antes de desenhar', () => {
-    expect([...p.matchAll(/data-tema-opcao="(\w+)"/g)].map((m) => m[1])).toEqual(['palco', 'vidro', 'comando']);
+    expect([...p.matchAll(/data-tema-opcao="(\w+)"/g)].map((m) => m[1])).toEqual(['palco', 'vidro', 'comando', 'plasma']);
     expect(p).toContain('<link rel="stylesheet" href="/palco/temas.css">');
     expect(p).toContain('<script type="module" src="/palco/tema.js"></script>');
     // O script do <head> só aceita os dois nomes conhecidos: nada do que está no navegador vira atributo livre.
-    expect(p).toContain("if(t==='vidro'||t==='comando')document.documentElement.dataset.tema=t");
+    expect(p).toContain("if(t==='vidro'||t==='comando'||t==='plasma')document.documentElement.dataset.tema=t");
     expect(p.indexOf('dataset.tema=t')).toBeLessThan(p.indexOf('<body'));
   });
 
@@ -61,7 +61,7 @@ describe('arquivos do palco', () => {
   beforeAll(async () => { sql = await bancoDeTeste(); t = await appDeTeste(sql); });
   afterAll(() => sql.end());
 
-  it.each(['disposicoes.js', 'texto.js', 'motor.js', 'efeitos.js', 'tema.js'])('serve /palco/%s como JavaScript', async (arquivo) => {
+  it.each(['disposicoes.js', 'texto.js', 'motor.js', 'efeitos.js', 'tema.js', 'plasma.js'])('serve /palco/%s como JavaScript', async (arquivo) => {
     const r = await t.app.request('/palco/' + arquivo);
     expect(r.status).toBe(200);
     expect(r.headers.get('content-type')).toMatch(/javascript/);
@@ -75,6 +75,7 @@ describe('arquivos do palco', () => {
     const temas = await (await t.app.request('/palco/temas.css')).text();
     expect(temas).toContain(':root[data-tema="vidro"]');
     expect(temas).toContain(':root[data-tema="comando"]');
+    expect(temas).toContain(':root[data-tema="plasma"]');
     // Tema é só aparência: não esconde nem reposiciona os ganchos da página.
     expect(temas).not.toMatch(/#(atual|historico|acoes|compositor|estado|sintese)\b/);
   });
@@ -83,7 +84,7 @@ describe('arquivos do palco', () => {
     const js = await (await t.app.request('/sala.js')).text();
     expect(js).toContain("from '/palco/motor.js'");
     expect(js).toContain("from '/palco/efeitos.js'");
-    for (const arquivo of ['motor.js', 'efeitos.js']) {
+    for (const arquivo of ['motor.js', 'efeitos.js', 'plasma.js']) {
       const fonte = await (await t.app.request('/palco/' + arquivo)).text();
       expect(fonte, arquivo).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
     }

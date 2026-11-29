@@ -25,6 +25,7 @@ ${topo('aovivo')}
       <button type="button" data-tema-opcao="palco" aria-pressed="true">Palco</button>
       <button type="button" data-tema-opcao="vidro" aria-pressed="false">Vidro</button>
       <button type="button" data-tema-opcao="comando" aria-pressed="false">Comando</button>
+      <button type="button" data-tema-opcao="plasma" aria-pressed="false">Plasma</button>
     </div>
     <button type="button" class="som" id="som" aria-pressed="false">som desligado</button>
   </div>

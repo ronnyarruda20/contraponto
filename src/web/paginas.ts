@@ -100,6 +100,7 @@ export function paginaSala(s: SalaCompleta): string {
       <button type="button" data-tema-opcao="palco" aria-pressed="true">Palco</button>
       <button type="button" data-tema-opcao="vidro" aria-pressed="false">Vidro</button>
       <button type="button" data-tema-opcao="comando" aria-pressed="false">Comando</button>
+      <button type="button" data-tema-opcao="plasma" aria-pressed="false">Plasma</button>
     </div>
     <div class="palco-modelos" id="modelos" role="group" aria-label="Disposição do palco">
       <button type="button" data-disposicao="anfiteatro" aria-pressed="true">Anfiteatro</button>
