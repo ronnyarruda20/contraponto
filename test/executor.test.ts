@@ -1,0 +1,103 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Sql } from '../src/db/conexao.js';
+import * as repo from '../src/db/repositorio.js';
+import { ErroDeepSeek, type Pedido, type Resposta } from '../src/deepseek/cliente.js';
+import { criarExecutor, type Evento } from '../src/sala/executor.js';
+import { bancoDeTeste } from './ajuda/banco.js';
+
+let sql: Sql;
+beforeAll(async () => { sql = await bancoDeTeste(); });
+afterAll(() => sql.end());
+
+const uso = { entrada: 10, entradaCache: 0, saida: 5, raciocinio: 0 };
+const membro = (nome: string): repo.NovoMembro => ({ nome, papel: 'p', personalidadeTexto: null, temperatura: 0.7, comprimento: 'curto', modelo: 'deepseek-flash', raciocinio: false });
+
+function clienteFalso(responder: (p: Pedido, n: number) => Resposta | Error) {
+  const pedidos: Pedido[] = [];
+  return {
+    pedidos,
+    chamar: async (p: Pedido) => {
+      pedidos.push(p);
+      const r = responder(p, pedidos.length);
+      if (r instanceof Error) throw r;
+      return r;
+    },
+  };
+}
+
+async function novaSala(rodadas = 2, nomes = ['Um', 'Dois']) {
+  return repo.criarSala(sql, { titulo: 'T', rodadas, assuntos: [{ titulo: 'A', texto: 'assunto' }], membros: nomes.map(membro) });
+}
+
+describe('executor', () => {
+  it('roda N rodadas em ordem, grava custo e pausa ao fim', async () => {
+    await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;
+    const id = await novaSala(2);
+    // Frases sem palavras em comum: o anti-eco não pode disparar neste teste.
+    const FRASES = ['começo pelo preço anual', 'churn mensal decide tudo', 'ninguém pediu desconto', 'testem cinco clientes primeiro'];
+    const cli = clienteFalso((_p, n) => ({ texto: FRASES[n - 1], uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    const eventos: Evento[] = [];
+    ex.ouvir(id, (e) => eventos.push(e));
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const falas = await repo.listarFalas(sql, id);
+    expect(falas.map((f) => f.autorNome)).toEqual(['Um', 'Dois', 'Um', 'Dois']);
+    expect(falas[0].custoUsd).toBeCloseTo((10 * 1 + 5 * 2) / 1e6, 12);
+    const s = (await repo.lerSala(sql, id))!;
+    expect(s.estado).toBe('pausada');
+    expect(s.motivoPausa).toMatch(/rodadas/);
+    expect(eventos.filter((e) => e.tipo === 'fala')).toHaveLength(4);
+    expect(cli.pedidos[1].mensagens[1].content).toContain('Um: começo pelo preço anual');
+  });
+
+  it('@Nome do dono fura a fila', async () => {
+    const id = await novaSala(1, ['Um', 'Dois', 'Três']);
+    let n = 0;
+    const cli = clienteFalso(() => ({ texto: `resposta independente ${++n} ${'y'.repeat(n * 3)}`, uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.mensagemDoDono(id, '@Três comece você');
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const nomes = (await repo.listarFalas(sql, id)).map((f) => f.autorNome);
+    expect(nomes).toEqual(['Você', 'Três', 'Um', 'Dois', 'Três']);
+  });
+
+  it('erro da DeepSeek grava fala falhou e pausa com o motivo; pular segue', async () => {
+    const id = await novaSala(1);
+    const cli = clienteFalso((_p, n) => (n === 1 ? new ErroDeepSeek('sem_saldo', '402', false) : { texto: `ok ${n} conteúdo novo ${'z'.repeat(n * 4)}`, uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    let s = (await repo.lerSala(sql, id))!;
+    expect(s.estado).toBe('pausada');
+    expect(s.motivoPausa).toMatch(/sem saldo/);
+    expect((await repo.listarFalas(sql, id))[0]).toMatchObject({ estado: 'falhou', autorNome: 'Um' });
+    await ex.pular(id, s.membros[0].id);
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const estados = (await repo.listarFalas(sql, id)).map((f) => `${f.autorNome}:${f.estado}`);
+    expect(estados).toEqual(['Um:falhou', 'Um:pulada', 'Dois:ok']);
+  });
+
+  it('eco pausa a sala', async () => {
+    const id = await novaSala(3);
+    const cli = clienteFalso(() => ({ texto: 'o desconto precisa aparecer no primeiro boleto do cliente', uso, cortada: false }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    const s = (await repo.lerSala(sql, id))!;
+    expect(s.estado).toBe('pausada');
+    expect(s.motivoPausa).toMatch(/eco/);
+    expect((await repo.listarFalas(sql, id))).toHaveLength(3); // Um, Dois, Um (repetiu)
+  });
+
+  it('fala cortada é gravada como cortada e a sala segue', async () => {
+    const id = await novaSala(1);
+    const cli = clienteFalso((_p, n) => ({ texto: `parcial ${n} ${'w'.repeat(n * 5)}`, uso, cortada: n === 1 }));
+    const ex = criarExecutor({ sql, cliente: cli });
+    await ex.iniciar(id);
+    await ex.ocioso(id);
+    expect((await repo.listarFalas(sql, id)).map((f) => f.estado)).toEqual(['cortada', 'ok']);
+  });
+});
