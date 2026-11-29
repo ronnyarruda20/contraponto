@@ -5,3 +5,4 @@ node_modules/
 dist/
 # infra privada do dono: fora do repo publico
 docs/00-estado.md
+coverage/
