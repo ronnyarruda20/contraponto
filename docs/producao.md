@@ -27,8 +27,10 @@ só em `127.0.0.1`, atrás de um proxy reverso com HTTPS.
    }
    ```
 
-   O Caddy troca o `X-Forwarded-For` que vem do cliente pelo IP real, e o limite de tentativas de login
-   usa esse IP. Se o proxy roda **em contêiner**, ele não alcança o `127.0.0.1` do servidor: ponha os
+   O limite de tentativas de login usa o **último** IP do `X-Forwarded-For`, que é o que o proxy
+   acrescenta: com o Caddy direto na frente, é o IP real de quem tenta entrar. ⚠️ Se houver outro proxy
+   antes do Caddy (Cloudflare, por exemplo), o último IP passa a ser o desse proxy e o limite vira um só
+   para todo mundo: nesse caso, configure no Caddy os `trusted_proxies` desse serviço. Se o proxy roda **em contêiner**, ele não alcança o `127.0.0.1` do servidor: ponha os
    dois numa rede Docker em comum (`docker-compose.override.yml` com uma rede `external: true` no
    serviço `app`) e aponte o proxy para `app:3000`.
 6. Entrar pelo `https://`, abrir **Ajustes** e escrever o contexto do dono.
