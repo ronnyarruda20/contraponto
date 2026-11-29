@@ -1,0 +1,219 @@
+# Contraponto — especificação
+
+**Data:** 29/11/2026 · **Dono:** Ronny · **Estado:** desenho aprovado na conversa, aguardando revisão deste documento. Nada construído.
+
+> *Contraponto*: na música, vozes independentes que soam juntas; no debate, o argumento contrário.
+
+## 1. O que é
+
+Uma ferramenta pessoal, auto-hospedada, onde o Ronny abre uma **sala**, põe nela várias IAs
+(3 por padrão, quantas ele quiser), cada uma com **papel** e **personalidade**, e manda um assunto. As IAs
+**conversam entre si** no mesmo fio, e o Ronny entra na conversa quando quiser. Tudo roda com os créditos
+da conta DeepSeek dele, e o gasto fica sempre visível.
+
+Usos que motivaram o desenho (todos viram *modelos de sala*, não código à parte):
+
+- testar ideia, oferta, post ou e-mail contra perfis de cliente;
+- revisar código ou documento com revisores de especialidades diferentes;
+- decidir entre opções com debate e veredito;
+- preparar entrevista (uma IA conduz, outras avaliam);
+- análise crítica de qualquer outra coisa.
+
+⚠️ Uma sala de compradores simulados **não é demanda**. Serve para afiar a oferta antes de mostrar a gente
+real, nunca para substituir a conversa com o cliente.
+
+### Fora de escopo (YAGNI)
+
+- Mais de um usuário, cadastro, cobrança.
+- Teto de gasto: decisão do Ronny em 29/11, *"não precisa ter teto de gasto"*. Só visibilidade.
+- Outros provedores além da DeepSeek. O cliente fica isolado numa peça (§4.1) para isso ser possível depois,
+  mas não se constrói agora.
+- Ferramentas para as IAs (busca na web, executar código). Elas só leem a sala e falam.
+- Plugin de IDE. O acesso é pelo navegador.
+
+## 2. Infra e publicação
+
+| Item | Decisão |
+|---|---|
+| Forma | dois contêineres: `contraponto-app` (Node 22 + TypeScript, Hono) · `contraponto-db` (Postgres 17 **próprio**, volume próprio) |
+| Tetos | `cpus` e `mem_limit` declarados no compose (padrão: app 0,5 CPU / 384 MB · banco 0,25 CPU / 256 MB), porque o app divide servidor com outros serviços |
+| Banco | rede Docker interna; a porta do banco não é publicada |
+| HTTPS | atrás de um proxy reverso (Caddy no exemplo do README) |
+| Segredos | `DEEPSEEK_API_KEY`, `SENHA_HASH`, `SEGREDO_SESSAO` só em `.env`, fora do git; o repo traz `.env.exemplo` sem valores |
+| Rodar local | `docker compose up` com a própria chave da DeepSeek |
+
+O app passa quase todo o tempo esperando a resposta da DeepSeek, então o uso de CPU esperado é baixo.
+Os detalhes da instância do Ronny (servidor, domínio, deploy) ficam em `docs/00-estado.md`, **fora do repo público**.
+
+### Público × privado
+
+- **Código público** no GitHub, com README de case (problema, desenho, decisões, telas, uma sala real sem edição).
+- **Vitrine pública** em `/vitrine`, sem login: 3–4 salas **gravadas** (compradores, revisão de código, debate)
+  tocadas como replay, com as falas aparecendo no ritmo original. ⛔ Nenhuma chamada à DeepSeek, nenhum
+  campo de entrada. As gravações são exportadas de salas reais pelo botão **publicar na vitrine** (só o
+  dono vê), e o dono revisa o texto antes, porque a vitrine é pública.
+- **Sala real**: só com login. ⛔ Sala aberta a terceiros está fora de escopo.
+
+**Login:** usuário único. Senha guardada como hash (argon2 ou bcrypt) no `.env`, cookie de sessão
+`HttpOnly; Secure; SameSite=Lax` assinado, limite de 5 tentativas erradas por IP por hora.
+
+## 3. Conceitos
+
+### 3.1 Membro
+
+`nome` + **papel** (o que ele sabe: "revisor de segurança Java", "dona de pet shop em Palhoça") +
+**personalidade** (como se comporta) + `modelo` + `raciocinio` (ligado ou desligado).
+Membros ficam salvos e são reaproveitados entre salas.
+
+### 3.2 Personalidade
+
+Separada do papel, para combinar livremente (revisor de segurança + provocador).
+Cada uma guarda: o texto que molda o tom, a `temperatura` (quando o modelo aceita) e o `comprimento`
+(curto, médio ou longo, que vira instrução no prompt e `max_tokens`).
+
+Biblioteca inicial, editável, e o Ronny cria as suas:
+
+| Personalidade | Postura |
+|---|---|
+| Cético | desconfia, pede prova e número |
+| Advogado do diabo | defende o lado contrário ao que a sala está concordando |
+| Otimista | procura o que pode dar certo e como ampliar |
+| Pragmático | quanto custa, quanto demora, qual o primeiro passo |
+| Provocador | faz a pergunta incômoda que ninguém fez |
+| Didático | explica o porquê, com exemplo |
+| Direto | curto, uma recomendação só |
+| Conciliador | acha o ponto em comum e propõe síntese |
+
+🔑 **Regra de todas as personalidades, no prompt-base de todo membro:** personalidade muda **tom e
+postura, nunca fato**. Quem não sabe diz que não sabe; ninguém inventa número, nome ou fonte.
+
+Na criação da sala há o botão **sortear personalidades**, para uma sala de compradores não nascer com
+três iguais.
+
+### 3.3 Sala
+
+Um chat em grupo: o Ronny e os membros no mesmo fio. Cada membro, ao falar, recebe o fio inteiro
+(com o nome de quem disse cada coisa) e pode concordar, rebater ou responder a alguém pelo nome.
+
+- **Assunto:** texto colado ou arquivo de texto enviado (código, doc, oferta). Limite de tamanho no envio
+  (padrão 200 KB) para não estourar contexto.
+- **Modos de turno:**
+  - **Rodízio** (padrão): um por vez, na ordem dos membros.
+  - **Moderador:** um membro marcado como moderador escolhe, a cada passo, quem fala ou se a sala acabou.
+    A decisão dele volta em JSON (`{"proximo": "<nome>" | null, "motivo": "..."}`), validado no servidor;
+    JSON inválido → cai para rodízio naquele passo e registra o motivo.
+  - **Todos de uma vez:** a cada rodada todos respondem em paralelo, sem ver as falas da mesma rodada.
+- **Parada:** N rodadas (padrão 3) · o moderador declara fim · o Ronny aperta parar · **filtro anti-eco**
+  (ideia trazida do `spring-ai-debate-arquitetura`): se a fala nova de um membro tiver similaridade de
+  Jaccard acima de um limiar (padrão 0,6) com uma fala anterior dele, a sala pausa e avisa *"entrando em eco"*.
+- **O Ronny na sala:** manda mensagem a qualquer momento (entra no fio e os próximos turnos a leem),
+  chama um membro com `@Nome` (ele fala a seguir, fora da ordem), pausa, retoma, encerra.
+- **Síntese:** ao encerrar (ou a pedido), uma chamada extra produz pontos de acordo, divergências e
+  veredito. Fica salva com a sala.
+- **Estados:** `rodando` · `pausada` · `encerrada`.
+
+### 3.4 Modelo de sala
+
+Membros + modo de turno + rodadas já preenchidos. Prontos: **Compradores** (rodízio ou todos de uma vez,
+papéis de cliente variados), **Revisão de código** (segurança · arquitetura · clareza + relator),
+**Debate de decisão** (advogado do diabo · pragmático · cético, com moderador), **Banca de entrevista**
+(entrevistador conduz como moderador, avaliadores dão nota por critério). O Ronny escolhe, ajusta e salva
+como modelo seu.
+
+## 4. Arquitetura do app
+
+Quatro peças, cada uma testável sozinha:
+
+### 4.1 Cliente DeepSeek (`src/deepseek/`)
+
+- Uma função: `chamar({modelo, mensagens, raciocinio, temperatura, maxTokens}) → {texto, uso, finishReason}`.
+- Endpoint compatível com OpenAI (`https://api.deepseek.com/chat/completions`), com streaming.
+- ⚠️ **Raciocínio vem ligado por padrão em alguns modelos e come o `max_tokens`** (medido em outro
+  projeto do autor): o cliente manda o raciocínio explicitamente desligado quando o membro pede desligado.
+- **Retentativa:** 429 e 5xx → até 3 tentativas, espera exponencial (1 s, 2 s, 4 s).
+- **Resposta cortada:** `finishReason == "length"` ou texto vazio → uma nova tentativa com o dobro de
+  `max_tokens`; se cortar de novo, a fala é marcada `cortada`.
+- **Saldo:** `GET /user/balance` (endpoint da DeepSeek; **confirmar o formato na documentação antes de
+  construir**).
+- **Fila global** de chamadas simultâneas, limite lido de `ajuste.max_paralelo` (**padrão 3**, editável na tela).
+
+### 4.2 Motor (`src/motor/`)
+
+- `proximoPasso(sala, fio) → {quem: membro[] | fim}` com uma função por modo de turno (rodízio, moderador,
+  todos).
+- `montarPrompt(membro, sala, fio)`: prompt-base (regras gerais + regra de não inventar fato) + papel +
+  personalidade + assunto + fio formatado com nomes.
+- `antiEco(falaNova, falasAnteriores) → boolean`.
+- Sem acesso a rede nem a banco: recebe dados, devolve decisões. A camada da sala liga motor, cliente e
+  armazém.
+
+### 4.3 Armazém (`src/db/`)
+
+Postgres próprio, migrações numeradas em SQL.
+
+| Tabela | Campos principais |
+|---|---|
+| `personalidade` | id, nome, texto, temperatura, comprimento, pronta (bool) |
+| `membro` | id, nome, papel, personalidade_id, modelo, raciocinio |
+| `modelo_sala` | id, nome, modo_turno, rodadas, membros (lista ordenada de membro_id + flag moderador), pronto (bool) |
+| `sala` | id, titulo, assunto, modo_turno, rodadas, estado, criada_em, encerrada_em, sintese |
+| `sala_membro` | sala_id, membro_id, ordem, moderador — **cópia** do membro no momento da sala, para editar um membro não reescrever salas antigas |
+| `fala` | id, sala_id, autor (membro ou "ronny" ou "sintese"), texto, estado (ok, falhou, cortada), tokens_entrada, tokens_entrada_cache, tokens_saida, tokens_raciocinio, custo_usd, modelo, criada_em |
+| `preco` | modelo, usd_por_milhao_entrada, usd_por_milhao_entrada_cache, usd_por_milhao_saida, vigente_desde |
+| `ajuste` | chave, valor (`max_paralelo` = 3, `limite_eco` = 0,6, `rodadas_padrao` = 3, `tamanho_max_assunto_kb` = 200) |
+
+**Custo de uma fala** = tokens × preço vigente do modelo, calculado e **gravado na hora** (mudar a tabela
+depois não reescreve o passado).
+
+### 4.4 Telas (`src/web/`)
+
+HTML servido pelo Hono, JavaScript mínimo, falas chegando ao vivo por **SSE**.
+
+- **Salas:** lista com título, estado, nº de falas, custo.
+- **Nova sala:** escolher modelo de sala ou montar do zero; adicionar ou remover membros; sortear personalidades.
+- **Sala:** uma coluna por membro no modo "todos de uma vez"; fio único nos outros. Caixa de mensagem
+  do Ronny com `@Nome`. Botões pausar, retomar, encerrar, sintetizar. Contador no topo:
+  *"US$ 0,042 · 18 falas"*. Rodapé de cada fala: tokens e custo.
+- **Membros e personalidades:** criar, editar, duplicar.
+- **Gasto:** hoje, semana, mês; por sala e por modelo; **saldo atual da conta DeepSeek** (lido da API).
+- **Ajustes:** `max_paralelo`, limite do anti-eco, rodadas padrão, tabela de preços.
+
+## 5. Erros
+
+| Situação | Comportamento |
+|---|---|
+| DeepSeek 429/5xx | 3 tentativas; se falhar, fala `falhou` com o motivo, sala **pausa**, Ronny escolhe tentar de novo ou pular o membro |
+| Resposta vazia ou cortada | uma tentativa com o dobro de `max_tokens`; se cortar de novo, fala `cortada` e a sala segue |
+| 402 (sem saldo) | sala pausa com aviso *"sem saldo na DeepSeek"* |
+| 401 (chave inválida) | sala pausa com aviso *"chave da DeepSeek recusada"*; nada de retentativa |
+| App reinicia no meio | o que foi dito está no banco; salas `rodando` voltam como `pausada` na subida |
+| Moderador devolve JSON inválido | rodízio naquele passo, motivo registrado na fala |
+| Eco detectado | sala pausa com aviso; Ronny retoma ou encerra |
+
+## 6. Testes
+
+- **Motor** (unidade, sem rede): ordem do rodízio, `@Nome` furando a fila, decisão do moderador e queda
+  para rodízio com JSON inválido, rodada paralela sem ver falas da mesma rodada, parada por rodadas, anti-eco.
+- **Cliente DeepSeek** contra um **servidor falso** local: retentativa em 429/5xx, nova tentativa em corte,
+  402 e 401, respeito ao `max_paralelo` (nunca mais que N chamadas abertas).
+- **Custo**: tokens conhecidos × preço conhecido = valor esperado; mudar o preço não muda fala antiga.
+- **Sala ponta a ponta** com o servidor falso: criar, rodar 2 rodadas, Ronny intervém, reiniciar o app no
+  meio e ver a sala voltar `pausada`.
+- **Prova real, uma vez, no fim:** sala de 3 membros e 2 rodadas na DeepSeek de verdade; conferir o custo
+  calculado contra a queda do saldo da conta.
+
+## 7. Ordem de construção (para o plano)
+
+1. Esqueleto: Hono + Postgres local em Docker Compose + migrações + login.
+2. Cliente DeepSeek com o servidor falso e os testes dele.
+3. Motor com os três modos e anti-eco, testado sem rede.
+4. Sala ponta a ponta com SSE (rodízio primeiro).
+5. Personalidades, membros, modelos de sala.
+6. Gasto e saldo.
+7. Vitrine pública (gravação, revisão e replay).
+8. Contêineres com teto, compose de produção, README de case.
+
+## 8. Decisões em aberto
+
+- Identidade visual (próxima conversa).
+- Nomes exatos dos modelos da DeepSeek e preços vigentes: ler na conta antes do passo 2.
