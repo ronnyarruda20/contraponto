@@ -24,6 +24,25 @@
 
 ---
 
+## Registro da execução (29/11)
+
+Tasks 1 a 4 feitas no branch `plano-4-producao` (worktree em `.claude/worktrees/plano-4-producao`), sobre o
+Plano 1 já concluído; Planos 2 e 3 ainda não existiam. Desvios e resultados:
+
+- **Task 1:** o teste de `/saude` monta o app direto (sem `appDeTeste`, que só nasce no Plano 3) e roda num
+  banco de teste próprio, `TEST_DATABASE_URL=postgres://contraponto:contraponto@localhost:5433/contraponto_teste_p4`,
+  porque outra sessão usava o `contraponto_teste` ao mesmo tempo e o `bancoDeTeste()` apaga o schema.
+- **Task 2:** imagem com 247 MB; `docker stop` em **0,4 s** sem conexão aberta. A prova da imagem usou um banco
+  separado (`contraponto_prova_img`, apagado depois) e segredos de mentira, para o boot não pausar salas do banco
+  de dev. O Cytoscape só aparece na imagem depois do Plano 3.
+- **Task 3:** `.env` de mentira com senha gerada na hora (nunca o `.env` do dono). Tetos, redes, `127.0.0.1:3002`,
+  usuário `node`, banco sem saída e app com rede conferidos. **Parada com SSE aberto: 5,6 s** (o relógio de 5 s
+  agiu; sem ele o Docker mataria em 10 s). Dados sobreviveram a `down` + `up`.
+- **Falta reconferir quando os Planos 2 e 3 entrarem:** a migração 002 na subida, o Cytoscape em `node_modules`
+  da imagem e o `/saude` com o `criarApp` que recebe `rodadas`.
+
+---
+
 ## Estrutura de arquivos
 
 ```
@@ -48,7 +67,7 @@ test/saude.test.ts
 - Consumes: `criarApp` (Planos 1–3) · `appDeTeste` (ajuda de teste do Plano 3) · `conectar` (Plano 1).
 - Produces: `GET /saude` (sem sessão) → `200 { ok: true }` · `503 { ok: false }`.
 
-- [ ] **Step 1: Teste (falha)**
+- [x] **Step 1: Teste (falha)**
 
 ```ts
 // test/saude.test.ts
@@ -80,12 +99,12 @@ describe('/saude', () => {
 });
 ```
 
-- [ ] **Step 2: Rodar e ver falhar**
+- [x] **Step 2: Rodar e ver falhar**
 
 Run: `npx vitest run test/saude.test.ts`
 Expected: FAIL — `/saude` sem sessão redireciona para `/entrar` (303)
 
-- [ ] **Step 3: Rota em `src/web/app.ts`, antes de `app.use('*', exigir)`**
+- [x] **Step 3: Rota em `src/web/app.ts`, antes de `app.use('*', exigir)`**
 
 ```ts
   app.get('/saude', async (c) => {
@@ -98,12 +117,12 @@ Expected: FAIL — `/saude` sem sessão redireciona para `/entrar` (303)
   });
 ```
 
-- [ ] **Step 4: Rodar e ver passar**
+- [x] **Step 4: Rodar e ver passar**
 
 Run: `npx vitest run test/saude.test.ts`
 Expected: PASS (2 testes)
 
-- [ ] **Step 5: Desligamento limpo em `src/servidor.ts`**
+- [x] **Step 5: Desligamento limpo em `src/servidor.ts`**
 
 Trocar a última linha (`serve(...)`) por:
 
@@ -125,12 +144,12 @@ process.on('SIGTERM', () => sair('SIGTERM'));
 process.on('SIGINT', () => sair('SIGINT'));
 ```
 
-- [ ] **Step 6: Conferir o desligamento à mão**
+- [x] **Step 6: Conferir o desligamento à mão** (no Windows os sinais são emulados: a prova valeu no `docker stop`, Task 2 Step 5 e Task 3 Step 6)
 
 Run: `npm run build && node --env-file=.env dist/src/servidor.js`, abrir `http://localhost:3000/saude` (→ `{"ok":true}`), abrir uma sala no navegador (mantém um SSE aberto) e apertar `Ctrl+C` no terminal.
 Expected: aparece `SIGINT: desligando` e o processo termina em até 5 s.
 
-- [ ] **Step 7: Suíte e commit**
+- [x] **Step 7: Suíte e commit**
 
 Run: `npx vitest run`
 Expected: PASS em todos os arquivos
@@ -197,12 +216,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 CMD ["node", "dist/src/servidor.js"]
 ```
 
-- [ ] **Step 3: Construir e conferir o conteúdo**
+- [x] **Step 3: Construir e conferir o conteúdo**
 
 Run: `docker build -t contraponto:local . && docker run --rm --entrypoint sh contraponto:local -c "whoami; ls; ls dist/src dist/scripts; test -f node_modules/cytoscape/dist/cytoscape.min.js && echo cytoscape-ok; test ! -e node_modules/vitest && echo sem-dev; test ! -e .env && echo sem-env"`
 Expected: `node`; `dist migracoes node_modules package-lock.json package.json public`; `servidor.js` e `preco.js contexto.js gerar-senha.js`; `cytoscape-ok`; `sem-dev`; `sem-env`
 
-- [ ] **Step 4: Subir a imagem contra o banco de dev**
+- [x] **Step 4: Subir a imagem contra o banco de dev**
 
 Run (Git Bash; o banco de dev precisa estar no ar com `npm run db:dev`):
 
@@ -215,12 +234,12 @@ sleep 8 && curl -s localhost:3001/saude && docker logs cp-teste
 
 Expected: `{"ok":true}`; o log mostra `Contraponto em http://localhost:3000` e nenhum erro.
 
-- [ ] **Step 5: Healthcheck e parada**
+- [x] **Step 5: Healthcheck e parada**
 
 Run: `sleep 30 && docker inspect --format '{{.State.Health.Status}}' cp-teste && time docker stop cp-teste`
 Expected: `healthy`; `docker stop` termina em menos de 6 s (o app atendeu o `SIGTERM`; sem ele, o Docker esperaria 10 s e mataria)
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add .dockerignore Dockerfile
@@ -318,7 +337,7 @@ MODELOS=deepseek-flash,deepseek-v4-pro
 Run: `env -u POSTGRES_PASSWORD docker compose -p contraponto-prova config --quiet; echo "saida=$?"`
 Expected: mensagem com `defina POSTGRES_PASSWORD no .env` e `saida=1` (o `.env` de dev não tem essa variável)
 
-- [ ] **Step 4: Subir a prova local** (usa o `.env` de dev para os segredos do app; `-p contraponto-prova` separa do compose de dev)
+- [x] **Step 4: Subir a prova local** (com um `.env` de mentira na pasta, ignorado pelo git; `-p contraponto-prova` separa do compose de dev)
 
 ```bash
 export POSTGRES_PASSWORD=provalocal123 PORTA_PUBLICA=3002
@@ -328,7 +347,7 @@ sleep 25 && docker compose -p contraponto-prova ps && curl -s localhost:3002/sau
 
 Expected: `app` e `db` com `(healthy)`; `{"ok":true}`
 
-- [ ] **Step 5: Conferir tetos, redes e migrações**
+- [x] **Step 5: Conferir tetos, redes e migrações**
 
 ```bash
 docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' | grep contraponto-prova
@@ -341,7 +360,7 @@ docker compose -p contraponto-prova exec db psql -U contraponto -c "SELECT nome 
 
 Expected: limites `384MiB` e `256MiB`; `cpus=500000000` no app e `cpus=250000000` no banco, `mem=402653184` e `mem=268435456`; `invalid IP:0` na linha da porta do banco (Compose v5: porta não publicada; a saída é 0 mesmo assim); `banco-sem-saida`; `app-com-rede` com algum status HTTP; `001_inicial.sql` e `002_rodada_acervo.sql`
 
-- [ ] **Step 6: Os dados sobrevivem a recriar os contêineres**
+- [x] **Step 6: Os dados sobrevivem a recriar os contêineres**
 
 ```bash
 docker compose -p contraponto-prova exec db psql -U contraponto -c "INSERT INTO ajuste (chave, valor) VALUES ('prova_volume', 'sim')"
@@ -352,12 +371,12 @@ docker compose -p contraponto-prova logs app | grep -c "migrações aplicadas"
 
 Expected: `sim`; o `grep -c` conta `1` (só a primeira subida aplicou migração)
 
-- [ ] **Step 7: Desmontar a prova (apaga o volume da prova, nunca o de dev)**
+- [x] **Step 7: Desmontar a prova (apaga o volume da prova, nunca o de dev)**
 
 Run: `docker compose -p contraponto-prova down -v && docker volume ls | grep contraponto`
 Expected: sobra só o volume de dev (`contraponto_contraponto-dev`); nenhum `contraponto-prova_*`
 
-- [ ] **Step 8: Commit**
+- [x] **Step 8: Commit**
 
 ```bash
 git add docker-compose.yml .env.producao.exemplo
