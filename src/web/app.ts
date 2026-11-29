@@ -1,0 +1,115 @@
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { streamSSE } from 'hono/streaming';
+import type { Config } from '../config.js';
+import type { Sql } from '../db/conexao.js';
+import * as repo from '../db/repositorio.js';
+import type { Comprimento } from '../motor/prompt.js';
+import type { Evento, Executor } from '../sala/executor.js';
+import { criarAuth } from './auth.js';
+import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
+
+const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
+
+export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config }) {
+  const { sql, executor, cfg } = dep;
+  const app = new Hono();
+  const { rotas, exigir } = criarAuth({ senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro });
+
+  app.use('*', async (c, next) => {
+    await next();
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('Referrer-Policy', 'same-origin');
+    c.header('X-Frame-Options', 'DENY');
+  });
+  app.use('/palco.css', serveStatic({ root: './public' }));
+  app.use('/sala.js', serveStatic({ root: './public' }));
+  app.get('/entrar', (c) => c.html(paginaEntrar(c.req.query('erro') === '1')));
+  app.route('/', rotas);
+
+  app.use('*', exigir);
+
+  app.get('/', async (c) => c.html(paginaInicio(await repo.listarSalas(sql), cfg.modelos, (await repo.lerAjustes(sql)).rodadasPadrao)));
+
+  app.post('/salas', async (c) => {
+    const f = await c.req.parseBody({ all: true });
+    const titulos = lista(f.assunto_titulo), textos = lista(f.assunto_texto);
+    const assuntos = titulos.map((t, i) => ({ titulo: t.trim(), texto: (textos[i] ?? '').trim() })).filter((a) => a.titulo && a.texto);
+    const nomes = lista(f.membro_nome), papeis = lista(f.membro_papel), pers = lista(f.membro_personalidade);
+    const modelosEsc = lista(f.membro_modelo), racs = lista(f.membro_raciocinio);
+    const membros = nomes.map((nome, i) => ({
+      nome: nome.trim(), papel: (papeis[i] ?? '').trim(), personalidadeTexto: (pers[i] ?? '').trim() || null,
+      temperatura: 0.8, comprimento: 'medio' as Comprimento,
+      modelo: cfg.modelos.includes(modelosEsc[i]) ? modelosEsc[i] : cfg.modelos[0], raciocinio: racs[i] === '1',
+    })).filter((m) => m.nome && m.papel);
+    const titulo = String(f.titulo ?? '').trim();
+    if (!titulo || !assuntos.length || membros.length < 2) return c.text('Preencha título, ao menos um assunto e dois membros.', 400);
+    if (new Set(membros.map((m) => m.nome.toLowerCase())).size !== membros.length) return c.text('Os membros precisam de nomes diferentes.', 400);
+    const ajustes = await repo.lerAjustes(sql);
+    const bytes = assuntos.reduce((n, a) => n + Buffer.byteLength(a.titulo + a.texto), 0);
+    if (bytes > ajustes.tamanhoMaxAssuntoKb * 1024) return c.text(`Os assuntos passam de ${ajustes.tamanhoMaxAssuntoKb} KB.`, 413);
+    const rodadas = Math.min(50, Math.max(1, Number(f.rodadas) || ajustes.rodadasPadrao));
+    const id = await repo.criarSala(sql, { titulo, rodadas, assuntos, membros });
+    return c.redirect(`/salas/${id}`, 303);
+  });
+
+  app.get('/salas/:id', async (c) => {
+    const s = await repo.lerSala(sql, Number(c.req.param('id')));
+    return s ? c.html(paginaSala(s)) : c.notFound();
+  });
+
+  app.get('/api/salas/:id/eventos', async (c) => {
+    const id = Number(c.req.param('id'));
+    const s = await repo.lerSala(sql, id);
+    if (!s) return c.notFound();
+    return streamSSE(c, async (stream) => {
+      const fila: Evento[] = [];
+      let acordar: (() => void) | null = null;
+      const parar = executor.ouvir(id, (e) => { fila.push(e); acordar?.(); });
+      stream.onAbort(() => { parar(); acordar?.(); });
+      await stream.writeSSE({ event: 'estado', data: JSON.stringify({ estado: s.estado, motivo: s.motivoPausa }) });
+      for (const fala of await repo.listarFalas(sql, id)) await stream.writeSSE({ event: 'fala', data: JSON.stringify(fala) });
+      while (!stream.aborted) {
+        if (!fila.length) {
+          await Promise.race([new Promise<void>((ok) => (acordar = ok)), stream.sleep(25_000)]);
+          acordar = null;
+          if (!fila.length) { await stream.writeSSE({ event: 'ping', data: '' }); continue; }
+        }
+        const e = fila.shift()!;
+        await stream.writeSSE({ event: e.tipo, data: JSON.stringify(e.tipo === 'fala' ? e.fala : e) });
+      }
+    });
+  });
+
+  const acao = (nome: string, fn: (id: number) => Promise<void>) =>
+    app.post(`/api/salas/:id/${nome}`, async (c) => {
+      const id = Number(c.req.param('id'));
+      if (!(await repo.lerSala(sql, id))) return c.notFound();
+      await fn(id);
+      return c.json({ ok: true });
+    });
+  acao('iniciar', (id) => executor.iniciar(id));
+  acao('pausar', (id) => executor.pausar(id));
+  acao('encerrar', (id) => executor.encerrar(id));
+  acao('mais-rodada', (id) => executor.maisUmaRodada(id));
+
+  app.post('/api/salas/:id/mensagem', async (c) => {
+    const id = Number(c.req.param('id'));
+    const { texto } = await c.req.json<{ texto?: string }>();
+    const t = String(texto ?? '').trim().slice(0, 4000);
+    if (!t) return c.json({ erro: 'mensagem vazia' }, 400);
+    if (!(await repo.lerSala(sql, id))) return c.notFound();
+    return c.json(await executor.mensagemDoDono(id, t));
+  });
+
+  app.post('/api/salas/:id/pular', async (c) => {
+    const id = Number(c.req.param('id'));
+    const { salaMembroId } = await c.req.json<{ salaMembroId?: number }>();
+    const s = await repo.lerSala(sql, id);
+    if (!s || !s.membros.some((m) => m.id === Number(salaMembroId))) return c.notFound();
+    await executor.pular(id, Number(salaMembroId));
+    return c.json({ ok: true });
+  });
+
+  return app;
+}
