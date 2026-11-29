@@ -61,14 +61,17 @@
 }
 
 /* Quadro da tela Ao vivo: as cinco primeiras. */
-.rk-quadro { padding: 16px 18px; display: grid; gap: 10px; align-content: start; }
+.rk-quadro { padding: 14px 16px; display: grid; gap: 8px; align-content: start; }
 .rk-quadro[hidden] { display: none; }
 .rk-quadro h2 { margin: 0; font-weight: 500; font-size: 18px; }
 .rk-quadro p { margin: 0; font-size: 11px; }
-.rk-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.rk-top li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
+.rk-top { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+/* posição, título, seta e pontos numa linha só: a coluna da direita precisa caber ranking e fila sem rolar */
+.rk-top li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto auto; gap: 2px 8px; align-items: baseline; }
 .rk-top .rk-pos { display: block; font-size: 16px; font-weight: 500; color: var(--mudo); }
 .rk-top .rk-titulo { font-size: 14px; }
 .rk-top .rk-pontos { font-size: 16px; }
-.rk-top .rk-seta { grid-column: 3; justify-self: end; }
+.rk-top .rk-seta { grid-column: 3; grid-row: 1; justify-self: end; }
+.rk-top .rk-pontos { grid-column: 4; grid-row: 1; }
+.rk-top .rk-titulo { grid-column: 2; grid-row: 1; }
 .rk-top li:first-child .rk-pos { color: #FFB547; }

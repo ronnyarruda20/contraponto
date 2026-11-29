@@ -300,7 +300,10 @@ function desenharFila() {
   desenharEspera();
   if (painel.hidden) return;
   const e = estadoDaFila(fila);
-  const blocos = [el('h2', null, 'Fila de análise'), el('p', 'fila-estado mono' + (e.alerta ? ' alerta' : ''), e.texto)];
+  // Com o relógio grande da próxima análise na tela, a linha de estado só repetiria a mesma contagem.
+  const comRelogio = !fila.atual && !!fila.proximaEm && !fila.motivoParada;
+  const blocos = [el('h2', null, 'Fila de análise')];
+  if (!comRelogio) blocos.push(el('p', 'fila-estado mono' + (e.alerta ? ' alerta' : ''), e.texto));
   blocos.push(el('p', 'mono mudo', `${dinheiroCurto(fila.gastoHojeUsd)} de ${dinheiroCurto(fila.tetoUsdDia)} hoje · uma a cada ${fila.intervaloMin} min`));
   if (fila.atual) {
     const b = el('div');
@@ -311,17 +314,18 @@ function desenharFila() {
     const b = el('div');
     const relogio = el('p', 'fila-contagem', contagem(fila.proximaEm) || '00:00');
     relogio.id = 'fila-contagem';
-    b.append(el('h3', null, 'próxima em'), relogio);
+    b.append(el('h3', null, ehRevisao(fila.aguardando?.itens?.[0]) ? 'próxima revisão em' : 'próxima em'), relogio);
     blocos.push(b);
   }
-  const espera = fila.aguardando?.itens || [];
+  // O painel é para bater o olho: mostra as quatro próximas (o total vai no título) e as três últimas.
+  const espera = (fila.aguardando?.itens || []).slice(0, 4);
   if (espera.length) {
     const b = el('div'), ol = el('ol', 'fila-lista');
     espera.forEach((i, k) => { const li = el('li'), marca = marcaDoItem(i); li.append(el('span', 'mono ordem', String(k + 1).padStart(2, '0')), el('span', null, i.titulo)); if (marca) li.append(marca); ol.append(li); });
     b.append(el('h3', null, `aguardando · ${fila.aguardando.total}`), ol);
     blocos.push(b);
   }
-  const feitas = fila.recentes || [];
+  const feitas = (fila.recentes || []).slice(0, 3);
   if (feitas.length) {
     const b = el('div'), ul = el('ul', 'fila-lista');
     for (const r of feitas) {
