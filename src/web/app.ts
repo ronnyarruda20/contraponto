@@ -193,6 +193,7 @@ export function criarApp(dep: {
       for (const fala of await repo.listarFalas(sql, id)) await stream.writeSSE({ event: 'fala', data: JSON.stringify(fala) });
       const atual = (await repo.lerSala(sql, id)) ?? s;
       await stream.writeSSE({ event: 'estado', data: JSON.stringify({ estado: atual.estado, motivo: atual.motivoPausa }) });
+      await stream.writeSSE({ event: 'sintese', data: JSON.stringify({ tipo: 'sintese', ...(await lerEstadoSintese(sql, id)) }) });
       while (!stream.aborted) {
         if (!fila.length) {
           await Promise.race([new Promise<void>((ok) => (acordar = ok)), stream.sleep(25_000)]);

@@ -1,6 +1,6 @@
 import type { ResumoRodada } from '../db/rodadas.js';
 import type { ResumoSala, SalaCompleta } from '../db/repositorio.js';
-import { html } from './html.js';
+import { html, type Html } from './html.js';
 import { dinheiro, layout, topo } from './layout.js';
 import { cartaoRodadas } from './relatorio.js';
 
@@ -37,7 +37,7 @@ ${topo('salas')}
     <ul class="lista">${salas.map((s) => html`
       <li><a class="vidro item" href="/salas/${s.id}">
         <span>${s.titulo}</span>
-        <span class="mono mudo">${s.estado} · ${s.falas} falas · ${dinheiro(s.custoUsd)}</span></a></li>`)}</ul>
+        <span class="mono mudo">${s.estado} · ${s.falas} falas · ${dinheiro(s.custoUsd)}${s.comSintese ? html` · <span class="sintese-marcador">com síntese</span>` : ''}</span></a></li>`)}</ul>
   </section>
   <section>
     <h2>Nova sala</h2>
@@ -70,6 +70,21 @@ document.getElementById('mais-assunto').onclick = () => {
 </script>`);
 }
 
+/** Cartão da síntese e do placar (Plano 7): só a casca; o sala.js preenche pelo evento SSE `sintese`. */
+export function cartaoSintese(salaId: number): Html {
+  return html`<section class="vidro sintese-cartao" id="sintese" aria-live="polite">
+    <div class="sintese-topo"><h2>Síntese</h2><span class="mono mudo" id="sintese-meta"></span></div>
+    <p class="mudo" id="sintese-estado">Sem síntese ainda: ela sai quando as rodadas acabam.</p>
+    <div class="sintese-corpo" id="sintese-corpo" hidden></div>
+    <div class="placar" id="placar" hidden></div>
+    <div class="sintese-acoes">
+      <button class="botao-fantasma" id="refazer">Refazer síntese</button>
+      <a class="botao-fantasma" href="/salas/${salaId}/exportar.md">Exportar .md</a>
+    </div>
+  </section>`;
+}
+
+
 export function paginaSala(s: SalaCompleta): string {
   const membros = s.membros.map((m) => ({ id: m.id, nome: m.nome, papel: m.papel, cor: corDaVoz(m.ordem) }));
   return layout(s.titulo, html`
@@ -85,6 +100,7 @@ export function paginaSala(s: SalaCompleta): string {
     </div>`)}</div>
   <article class="vidro fala-atual" id="atual"><p class="mudo">Aperte "Começar" para a sala conversar.</p></article>
   <ol class="historico" id="historico"></ol>
+  ${cartaoSintese(s.id)}
   <div class="acoes" id="acoes">
     <button class="botao" data-acao="iniciar">Começar</button>
     <button class="botao-fantasma" data-acao="pausar">Pausar</button>
