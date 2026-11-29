@@ -55,3 +55,27 @@ legend { font-weight: 500; margin-bottom: 6px; }
 .pensando i:nth-child(2) { animation-delay: .15s; } .pensando i:nth-child(3) { animation-delay: .3s; }
 @keyframes pulsa { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Plano 3: navegação, relatório da manhã, acervo e ajustes */
+.navegacao { display: flex; gap: 6px; align-items: center; }
+.nav { padding: 8px 14px; border-radius: 999px; color: var(--mudo); font-weight: 500; font-size: 14px; }
+.nav:hover, .nav.ativo { color: var(--texto); background: var(--vidro-forte); }
+.navegacao form { margin-left: 8px; }
+.faixa { padding: 0 40px 24px; }
+.relatorio { padding: 22px 26px; display: grid; gap: 12px; }
+.relatorio-topo { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.relatorio-texto { font-size: 20px; line-height: 1.45; margin: 0; white-space: pre-wrap; }
+.contagens { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.contagens span { padding: 4px 10px; border-radius: 999px; background: var(--vidro-forte); }
+.destaques { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.destaques a { border-bottom: 1px solid color-mix(in srgb, #FFB547 60%, transparent); }
+.relatorio-links { display: flex; gap: 8px; flex-wrap: wrap; margin: 0; }
+.rodadas-antes { list-style: none; padding: 10px 0 0; margin: 0; border-top: 1px solid var(--linha); display: grid; gap: 4px; }
+.fios { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.fios a { border-bottom: 1px solid var(--linha); }
+.notas { border-collapse: collapse; width: 100%; font-size: 14px; }
+.notas th, .notas td { padding: 6px 10px; text-align: center; border-bottom: 1px solid var(--linha); }
+.notas th[scope="row"] { text-align: left; font-weight: 500; }
+.notas thead th { color: var(--mudo); font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
+.notas td.isolada { color: #FF4D6D; font-weight: 700; }
+.notas td.media { color: var(--mudo); }

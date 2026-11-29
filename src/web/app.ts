@@ -6,6 +6,7 @@ import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
 import { registrarResultadoTeste, type Efeito } from '../db/acervo.js';
 import * as repo from '../db/repositorio.js';
+import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import type { Comprimento } from '../motor/prompt.js';
 import type { criarRodadas } from '../rodada/rodada.js';
@@ -57,7 +58,8 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
 
   app.use('*', exigir);
 
-  app.get('/', async (c) => c.html(paginaInicio(await repo.listarSalas(sql), cfg.modelos, (await repo.lerAjustes(sql)).rodadasPadrao)));
+  app.get('/', async (c) =>
+    c.html(paginaInicio(await repo.listarSalas(sql), cfg.modelos, (await repo.lerAjustes(sql)).rodadasPadrao, await resumoRodadas(sql, 7))));
 
   app.post('/salas', async (c) => {
     const f = await c.req.parseBody({ all: true });
