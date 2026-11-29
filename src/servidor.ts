@@ -28,7 +28,7 @@ const presas = await rodadas.recuperar();
 if (presas) console.log(`${presas} rodada(s) marcadas como falhou (o app reiniciou)`);
 if (cfg.deepseekUrl) { const u = new URL(cfg.deepseekUrl); console.log(`DEEPSEEK_URL ativo: ${u.protocol}//${u.host}`); }
 if (!cfg.entradaToken) console.log('ENTRADA_TOKEN vazio: entrada de itens e rodada diária desligadas');
-const app = criarApp({ sql, executor, cfg, rodadas });
+const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: cliente.emUso });
 
 const servidor = serve({ fetch: app.fetch, port: cfg.porta }, (i) => console.log(`Contraponto em http://localhost:${i.port}`));
 

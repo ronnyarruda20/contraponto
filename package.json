@@ -14,7 +14,10 @@
     "senha": "tsx scripts/gerar-senha.ts",
     "preco": "tsx --env-file=.env scripts/preco.ts",
     "contexto": "tsx --env-file=.env scripts/contexto.ts",
-    "db:dev": "docker compose -f docker-compose.dev.yml up -d"
+    "db:dev": "docker compose -f docker-compose.dev.yml up -d",
+    "mcp": "tsx mcp/servidor.ts",
+    "mcp:tipos": "tsc -p tsconfig.mcp.json",
+    "fumaca:mcp": "tsx dev/fumaca-mcp.ts"
   },
   "dependencies": {
     "@hono/node-server": "^1.13.0",
@@ -24,10 +27,12 @@
     "postgres": "^3.4.5"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^22.10.0",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
-    "vitest": "^2.1.0"
+    "vitest": "^2.1.0",
+    "zod": "^4.6.7"
   }
 }

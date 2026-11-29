@@ -1,4 +1,4 @@
-// App completo com cliente falso e um cookie de sessão válido.
+// App completo com cliente falso, um cookie de sessão válido e o token de operador.
 import bcrypt from 'bcryptjs';
 import type { Config } from '../../src/config.js';
 import type { Sql } from '../../src/db/conexao.js';
@@ -7,17 +7,22 @@ import { criarExecutor } from '../../src/sala/executor.js';
 import { criarApp } from '../../src/web/app.js';
 import { clienteRodada } from './clienteRodada.js';
 
-export async function appDeTeste(sql: Sql) {
+export const TOKEN_OPERADOR = 'o'.repeat(40);
+
+export async function appDeTeste(sql: Sql, op: { cfg?: Partial<Config>; deepseekEmUso?: () => number } = {}) {
   const cfg: Config = {
     databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32),
     porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40), deepseekUrl: null,
+    operadorToken: TOKEN_OPERADOR, ...op.cfg,
   };
   const cli = clienteRodada();
   const executor = criarExecutor({ sql, cliente: cli });
   const rodadas = criarRodadas({ sql, cliente: cli, executor, modelos: { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' } });
-  const app = criarApp({ sql, executor, cfg, rodadas });
+  const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: op.deepseekEmUso });
   const r = await app.request('/entrar', { method: 'POST', body: new URLSearchParams({ senha: 'certa' }) });
   const cookie = r.headers.get('set-cookie')!.split(';')[0];
   const comSessao = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { ...(init.headers as object), cookie } });
-  return { app, rodadas, comSessao };
+  const comOperador = (init: RequestInit = {}): RequestInit =>
+    ({ ...init, headers: { 'content-type': 'application/json', ...(init.headers as object), authorization: `Bearer ${TOKEN_OPERADOR}` } });
+  return { app, rodadas, executor, cli, comSessao, comOperador };
 }

@@ -1,0 +1,52 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__contraponto__listar_salas",
+      "mcp__contraponto__ver_sala",
+      "mcp__contraponto__esperar_sala",
+      "mcp__contraponto__ver_ultima_rodada",
+      "mcp__contraponto__ver_acervo",
+      "mcp__contraponto__ver_ideia",
+      "mcp__contraponto__saude",
+      "mcp__contraponto__diagnostico",
+      "mcp__contraponto__ver_ajustes",
+      "mcp__contraponto__ver_precos",
+      "mcp__contraponto-prod__listar_salas",
+      "mcp__contraponto-prod__ver_sala",
+      "mcp__contraponto-prod__esperar_sala",
+      "mcp__contraponto-prod__ver_ultima_rodada",
+      "mcp__contraponto-prod__ver_acervo",
+      "mcp__contraponto-prod__ver_ideia",
+      "mcp__contraponto-prod__saude",
+      "mcp__contraponto-prod__diagnostico",
+      "mcp__contraponto-prod__ver_ajustes",
+      "mcp__contraponto-prod__ver_precos"
+    ],
+    "ask": [
+      "mcp__contraponto__iniciar_sala",
+      "mcp__contraponto__mais_uma_rodada",
+      "mcp__contraponto__mandar_mensagem",
+      "mcp__contraponto__disparar_rodada_diaria",
+      "mcp__contraponto__criar_sala",
+      "mcp__contraponto__pausar_sala",
+      "mcp__contraponto__encerrar_sala",
+      "mcp__contraponto__pular_membro",
+      "mcp__contraponto__enviar_itens",
+      "mcp__contraponto__registrar_resultado",
+      "mcp__contraponto__mudar_ajuste",
+      "mcp__contraponto__cadastrar_preco",
+      "mcp__contraponto-prod__iniciar_sala",
+      "mcp__contraponto-prod__mais_uma_rodada",
+      "mcp__contraponto-prod__mandar_mensagem",
+      "mcp__contraponto-prod__disparar_rodada_diaria",
+      "mcp__contraponto-prod__criar_sala",
+      "mcp__contraponto-prod__pausar_sala",
+      "mcp__contraponto-prod__encerrar_sala",
+      "mcp__contraponto-prod__pular_membro",
+      "mcp__contraponto-prod__enviar_itens",
+      "mcp__contraponto-prod__registrar_resultado",
+      "mcp__contraponto-prod__mudar_ajuste",
+      "mcp__contraponto-prod__cadastrar_preco"
+    ]
+  }
+}

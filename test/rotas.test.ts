@@ -13,7 +13,7 @@ let sql: Sql;
 let app: ReturnType<typeof criarApp>;
 let rodadas: ReturnType<typeof criarRodadas>;
 let cookie = '';
-const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40), deepseekUrl: null };
+const cfg: Config = { databaseUrl: '', deepseekApiKey: 'k', senhaHash: bcrypt.hashSync('certa', 4), segredoSessao: 's'.repeat(32), porta: 0, cookieSeguro: false, modelos: ['deepseek-flash', 'deepseek-v4-pro'], entradaToken: 'e'.repeat(40), deepseekUrl: null, operadorToken: null };
 
 beforeAll(async () => {
   sql = await bancoDeTeste();
@@ -51,6 +51,12 @@ describe('rotas', () => {
     const pagina = await (await app.request(`/salas/${id}`, comSessao())).text();
     expect(pagina).toContain('Sala &lt;b&gt;teste&lt;/b&gt;');
     expect(pagina).not.toContain('<b>teste</b>');
+  });
+
+  it('formulário com byte NUL no título: 400, não 500', async () => {
+    const r = await app.request('/salas', comSessao({ method: 'POST', body: formSala({ titulo: ['Sala\u0000ruim'] }) }));
+    expect(r.status).toBe(400);
+    expect(await r.text()).toContain('nulo');
   });
 
   it('recusa nomes repetidos e assunto grande demais', async () => {

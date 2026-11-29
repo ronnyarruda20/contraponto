@@ -59,6 +59,33 @@ ao servidor e autorizar naquela conversa. ⛔ Segredo nenhum passa pelo chat: o 
 6. Entrar pelo `https://`, abrir **Ajustes** e escrever o contexto do dono.
 7. Configurar o sistema de fora seguindo [agendamento.md](agendamento.md).
 
+## Operar pelo Claude (MCP, opcional)
+
+⛔ O token não passa pelo chat e o domínio não vai para o repositório: os dois ficam no `.env` do servidor e na
+configuração de usuário do Claude Code do dono.
+
+1. No servidor: gerar o token (`openssl rand -hex 32`), pôr em `OPERADOR_TOKEN=` no `.env` (diferente do
+   `ENTRADA_TOKEN`) e `docker compose up -d` (recria o app com a variável nova).
+2. Conferir: `curl -s -H "Authorization: Bearer <token>" 127.0.0.1:<PORTA_PUBLICA>/api/diagnostico` devolve JSON;
+   sem o cabeçalho, `401`.
+3. No computador do dono, uma vez, em escopo de usuário (fora do repo), com caminhos absolutos para valer de
+   qualquer pasta:
+
+   ```bash
+   claude mcp add contraponto-prod --scope user \
+     -e CONTRAPONTO_URL=https://<subdominio> -e CONTRAPONTO_TOKEN=<token> \
+     -- <node-22> <pasta-do-repo>/node_modules/tsx/dist/cli.mjs <pasta-do-repo>/mcp/servidor.ts
+   ```
+
+   Cuidado com o token: ele fica em texto puro na configuração do Claude (`~/.claude.json`) e, se for digitado
+   na linha de comando, também no histórico do shell. Rode o comando com um espaço na frente (no bash com
+   `HISTCONTROL=ignorespace` a linha não entra no histórico) ou, melhor, leia o token de uma variável de
+   ambiente ou de um prompt de senha em vez de digitá-lo inline (por exemplo `read -rs TOKEN` e depois
+   `-e CONTRAPONTO_TOKEN="$TOKEN"`). Nunca cole o token numa conversa.
+
+   `<node-22>` é o caminho completo do `node` 22 (no Windows sem node no PATH, o do nvm, anotado em
+   `docs/00-estado.md`). As permissões do `.claude/settings.json` do repo já cobrem `contraponto-prod`.
+
 ## Atualizar
 
 `git pull && docker compose up -d --build`. As migrações rodam na subida; salas e rodadas que estavam no

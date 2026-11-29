@@ -5,26 +5,39 @@ import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
 import { grafoAcervo, lerAjustesRodada, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
+import { lerDiagnostico } from '../db/diagnostico.js';
 import { lerMonitor } from '../db/monitor.js';
+import { gravarPreco, listarPrecos, validarPreco } from '../db/precos.js';
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import { gravarEstado, validarEstado } from '../externo/estado.js';
-import type { Comprimento } from '../motor/prompt.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
+import { gravarAjustes, lerTodosAjustes, MAX_CONTEXTO, prender, validarAjustes } from './ajustes.js';
 import { criarAuth } from './auth.js';
-import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
+import { MEMBROS_PADRAO, paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
 import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
 import { paginaMonitor } from './paginaMonitor.js';
 import { exigirToken } from './token.js';
+import { validarSala } from './validarSala.js';
 
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
+const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+// Id de rota: inteiro positivo de até 15 dígitos; o resto é 404.
+const idValido = (t: string) => /^\d{1,15}$/.test(t) && Number(t) > 0;
 
-export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas> }) {
+export function criarApp(dep: {
+  sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas>;
+  /** Chamadas à DeepSeek no ar agora (o `emUso` do cliente), para o diagnóstico. */
+  deepseekEmUso?: () => number;
+}) {
   const { sql, executor, cfg, rodadas } = dep;
+  const deepseekEmUso = dep.deepseekEmUso ?? (() => 0);
   const app = new Hono();
-  const { rotas, exigir } = criarAuth({ senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro });
+  const { rotas, exigir, ehOperador } = criarAuth({
+    senhaHash: cfg.senhaHash, segredo: cfg.segredoSessao, seguro: cfg.cookieSeguro, operadorToken: cfg.operadorToken,
+  });
 
   app.use('*', async (c, next) => {
     await next();
@@ -53,9 +66,11 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     }
   });
 
-  const token: MiddlewareHandler = cfg.entradaToken
+  const entrada: MiddlewareHandler = cfg.entradaToken
     ? exigirToken(cfg.entradaToken)
     : async (c) => c.json({ erro: 'entrada desligada: defina ENTRADA_TOKEN' }, 503);
+  // O operador também passa aqui; o ENTRADA_TOKEN segue valendo para o sistema de fora.
+  const token: MiddlewareHandler = async (c, next) => (ehOperador(c) ? next() : entrada(c, next));
   app.use('/api/entrada/*', token);
   app.use('/api/rodadas/*', token);
   app.use('/api/entrada/itens', bodyLimit({ maxSize: 8 * 1024 * 1024, onError: (c) => c.json({ erro: 'lote grande demais' }, 413) }));
@@ -84,12 +99,6 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
 
   app.use('*', exigir);
 
-  const MAX_CONTEXTO = 20_000;
-  const inteiro = (v: unknown, min: number, max: number, atual: number) => {
-    const n = Math.round(Number(v));
-    return v === '' || v == null || !Number.isFinite(n) ? atual : Math.min(max, Math.max(min, n));
-  };
-
   app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1')));
 
   // 20.000 caracteres acentuados viram até ~240 KB no formulário (UTF-8 + percent-encoding): 512 KB dá folga.
@@ -99,9 +108,9 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     if (contexto.length > MAX_CONTEXTO) return c.text(`O contexto passa de ${MAX_CONTEXTO} caracteres.`, 413);
     const atuais = await lerAjustesRodada(sql);
     await repo.gravarTexto(sql, 'contexto_dono', contexto);
-    await repo.gravarTexto(sql, 'max_itens_rodada', String(inteiro(f.max_itens_rodada, 1, 40, atuais.maxItensRodada)));
-    await repo.gravarTexto(sql, 'max_ideias_debate', String(inteiro(f.max_ideias_debate, 1, 8, atuais.maxIdeiasDebate)));
-    await repo.gravarTexto(sql, 'rodadas_diaria', String(inteiro(f.rodadas_diaria, 1, 6, atuais.rodadasDiaria)));
+    await repo.gravarTexto(sql, 'max_itens_rodada', String(prender('max_itens_rodada', f.max_itens_rodada, atuais.maxItensRodada)));
+    await repo.gravarTexto(sql, 'max_ideias_debate', String(prender('max_ideias_debate', f.max_ideias_debate, atuais.maxIdeiasDebate)));
+    await repo.gravarTexto(sql, 'rodadas_diaria', String(prender('rodadas_diaria', f.rodadas_diaria, atuais.rodadasDiaria)));
     return c.redirect('/ajustes?salvo=1', 303);
   });
 
@@ -122,23 +131,47 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
   app.post('/salas', async (c) => {
     const f = await c.req.parseBody({ all: true });
     const titulos = lista(f.assunto_titulo), textos = lista(f.assunto_texto);
-    const assuntos = titulos.map((t, i) => ({ titulo: t.trim(), texto: (textos[i] ?? '').trim() })).filter((a) => a.titulo && a.texto);
     const nomes = lista(f.membro_nome), papeis = lista(f.membro_papel), pers = lista(f.membro_personalidade);
     const modelosEsc = lista(f.membro_modelo), racs = lista(f.membro_raciocinio);
-    const membros = nomes.map((nome, i) => ({
-      nome: nome.trim(), papel: (papeis[i] ?? '').trim(), personalidadeTexto: (pers[i] ?? '').trim() || null,
-      temperatura: 0.8, comprimento: 'medio' as Comprimento,
-      modelo: cfg.modelos.includes(modelosEsc[i]) ? modelosEsc[i] : cfg.modelos[0], raciocinio: racs[i] === '1',
-    })).filter((m) => m.nome && m.papel);
-    const titulo = String(f.titulo ?? '').trim();
-    if (!titulo || !assuntos.length || membros.length < 2) return c.text('Preencha título, ao menos um assunto e dois membros.', 400);
-    if (new Set(membros.map((m) => m.nome.toLowerCase())).size !== membros.length) return c.text('Os membros precisam de nomes diferentes.', 400);
-    const ajustes = await repo.lerAjustes(sql);
-    const bytes = assuntos.reduce((n, a) => n + Buffer.byteLength(a.titulo + a.texto), 0);
-    if (bytes > ajustes.tamanhoMaxAssuntoKb * 1024) return c.text(`Os assuntos passam de ${ajustes.tamanhoMaxAssuntoKb} KB.`, 413);
-    const rodadas = Math.min(50, Math.max(1, Number(f.rodadas) || ajustes.rodadasPadrao));
-    const id = await repo.criarSala(sql, { titulo, rodadas, assuntos, membros });
+    const v = validarSala({
+      titulo: f.titulo, rodadas: f.rodadas,
+      assuntos: titulos.map((titulo, i) => ({ titulo, texto: textos[i] ?? '' })),
+      membros: nomes.map((nome, i) => ({ nome, papel: papeis[i] ?? '', personalidade: pers[i] ?? '', modelo: modelosEsc[i] ?? '', raciocinio: racs[i] === '1' })),
+    }, cfg.modelos, await repo.lerAjustes(sql), 'prender');
+    if ('erro' in v) return c.text(v.erro, v.status);
+    const id = await repo.criarSala(sql, v.sala);
     return c.redirect(`/salas/${id}`, 303);
+  });
+
+  app.get('/api/salas', async (c) => c.json(await repo.listarSalas(sql)));
+
+  // Mesmas regras do formulário; sem `membros`, os 3 membros padrão da tela.
+  app.post('/api/salas', async (c) => {
+    const corpo = await c.req.json().catch(() => null);
+    if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) return c.json({ erro: 'corpo precisa ser um objeto JSON' }, 400);
+    const b = corpo as Record<string, unknown>;
+    if (!Array.isArray(b.assuntos) || (b.membros != null && !Array.isArray(b.membros))) {
+      return c.json({ erro: 'assuntos precisa ser uma lista, e membros também (ou ausente)' }, 400);
+    }
+    const membros = b.membros == null
+      ? MEMBROS_PADRAO.map((m) => ({ nome: m.nome, papel: m.papel, personalidade: m.personalidade, modelo: cfg.modelos[0], raciocinio: false }))
+      : (b.membros as unknown[]).map(objeto).map((m) => ({ nome: m.nome, papel: m.papel, personalidade: m.personalidade, modelo: m.modelo, raciocinio: m.raciocinio === true }));
+    const v = validarSala({
+      titulo: b.titulo, rodadas: b.rodadas,
+      assuntos: (b.assuntos as unknown[]).map(objeto).map((a) => ({ titulo: a.titulo, texto: a.texto })),
+      membros,
+    }, cfg.modelos, await repo.lerAjustes(sql), 'recusar');
+    if ('erro' in v) return c.json({ erro: v.erro }, v.status);
+    return c.json({ id: await repo.criarSala(sql, v.sala) }, 201);
+  });
+
+  app.get('/api/salas/:id', async (c) => {
+    if (!idValido(c.req.param('id'))) return c.json({ erro: 'sala não encontrada' }, 404);
+    const desde = c.req.query('desde') ?? '';
+    if (desde !== '' && !/^\d{1,15}$/.test(desde)) return c.json({ erro: 'desde precisa ser o id de uma fala' }, 400);
+    const sala = await repo.lerSala(sql, Number(c.req.param('id')));
+    if (!sala) return c.json({ erro: 'sala não encontrada' }, 404);
+    return c.json({ sala, falas: await repo.listarFalas(sql, sala.id, Number(desde || 0)) });
   });
 
   app.get('/salas/:id', async (c) => {
@@ -209,6 +242,23 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
     if (!t || !EFEITOS.includes(efeito as Efeito)) return c.json({ erro: 'texto e efeito (reforca, contesta ou mata) são obrigatórios' }, 400);
     const ok = await registrarResultadoTeste(sql, Number(idIdeia), t, efeito as Efeito);
     return ok ? c.json({ ok: true }) : c.notFound();
+  });
+
+  app.get('/api/diagnostico', async (c) => c.json(await lerDiagnostico(sql, deepseekEmUso())));
+
+  app.get('/api/ajustes', async (c) => c.json(await lerTodosAjustes(sql)));
+  app.put('/api/ajustes', bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.json({ erro: 'corpo grande demais' }, 413) }), async (c) => {
+    const v = validarAjustes(await c.req.json().catch(() => null));
+    if ('erro' in v) return c.json({ erro: v.erro }, 400);
+    await gravarAjustes(sql, v.mudancas);
+    return c.json(await lerTodosAjustes(sql));
+  });
+
+  app.get('/api/precos', async (c) => c.json(await listarPrecos(sql)));
+  app.post('/api/precos', async (c) => {
+    const v = validarPreco(await c.req.json().catch(() => null));
+    if ('erro' in v) return c.json({ erro: v.erro }, 400);
+    return c.json(await gravarPreco(sql, v.preco), 201);
   });
 
   return app;

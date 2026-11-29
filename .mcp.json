@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "contraponto": {
+      "command": "npx",
+      "args": ["tsx", "mcp/servidor.ts"],
+      "env": {
+        "CONTRAPONTO_URL": "${CONTRAPONTO_URL:-http://localhost:3000}",
+        "CONTRAPONTO_TOKEN": "${CONTRAPONTO_TOKEN:-}"
+      }
+    }
+  }
+}

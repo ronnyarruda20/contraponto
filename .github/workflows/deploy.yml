@@ -41,6 +41,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: npm run mcp:tipos
       - run: npx vitest run
 
   imagem:
