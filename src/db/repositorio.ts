@@ -107,8 +107,9 @@ export async function gravarFala(sql: Sql, f: NovaFala): Promise<FalaRegistro> {
   return paraRegistro(l);
 }
 
-export async function listarFalas(sql: Sql, salaId: number): Promise<FalaRegistro[]> {
-  const linhas = await sql`${SELECT_FALA(sql)} WHERE f.sala_id = ${salaId} ORDER BY f.id`;
+/** Falas da sala em ordem; com `desde`, só as de id maior. */
+export async function listarFalas(sql: Sql, salaId: number, desde = 0): Promise<FalaRegistro[]> {
+  const linhas = await sql`${SELECT_FALA(sql)} WHERE f.sala_id = ${salaId} AND f.id > ${desde} ORDER BY f.id`;
   return linhas.map(paraRegistro);
 }
 

@@ -10,16 +10,19 @@ import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import { gravarEstado, validarEstado } from '../externo/estado.js';
-import type { Comprimento } from '../motor/prompt.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
 import { criarAuth } from './auth.js';
-import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
+import { MEMBROS_PADRAO, paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
 import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
 import { paginaMonitor } from './paginaMonitor.js';
 import { exigirToken } from './token.js';
+import { validarSala } from './validarSala.js';
 
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
+const objeto = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+// Id de rota: inteiro positivo de até 15 dígitos; o resto é 404.
+const idValido = (t: string) => /^\d{1,15}$/.test(t) && Number(t) > 0;
 
 export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas> }) {
   const { sql, executor, cfg, rodadas } = dep;
@@ -126,23 +129,47 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
   app.post('/salas', async (c) => {
     const f = await c.req.parseBody({ all: true });
     const titulos = lista(f.assunto_titulo), textos = lista(f.assunto_texto);
-    const assuntos = titulos.map((t, i) => ({ titulo: t.trim(), texto: (textos[i] ?? '').trim() })).filter((a) => a.titulo && a.texto);
     const nomes = lista(f.membro_nome), papeis = lista(f.membro_papel), pers = lista(f.membro_personalidade);
     const modelosEsc = lista(f.membro_modelo), racs = lista(f.membro_raciocinio);
-    const membros = nomes.map((nome, i) => ({
-      nome: nome.trim(), papel: (papeis[i] ?? '').trim(), personalidadeTexto: (pers[i] ?? '').trim() || null,
-      temperatura: 0.8, comprimento: 'medio' as Comprimento,
-      modelo: cfg.modelos.includes(modelosEsc[i]) ? modelosEsc[i] : cfg.modelos[0], raciocinio: racs[i] === '1',
-    })).filter((m) => m.nome && m.papel);
-    const titulo = String(f.titulo ?? '').trim();
-    if (!titulo || !assuntos.length || membros.length < 2) return c.text('Preencha título, ao menos um assunto e dois membros.', 400);
-    if (new Set(membros.map((m) => m.nome.toLowerCase())).size !== membros.length) return c.text('Os membros precisam de nomes diferentes.', 400);
-    const ajustes = await repo.lerAjustes(sql);
-    const bytes = assuntos.reduce((n, a) => n + Buffer.byteLength(a.titulo + a.texto), 0);
-    if (bytes > ajustes.tamanhoMaxAssuntoKb * 1024) return c.text(`Os assuntos passam de ${ajustes.tamanhoMaxAssuntoKb} KB.`, 413);
-    const rodadas = Math.min(50, Math.max(1, Number(f.rodadas) || ajustes.rodadasPadrao));
-    const id = await repo.criarSala(sql, { titulo, rodadas, assuntos, membros });
+    const v = validarSala({
+      titulo: f.titulo, rodadas: f.rodadas,
+      assuntos: titulos.map((titulo, i) => ({ titulo, texto: textos[i] ?? '' })),
+      membros: nomes.map((nome, i) => ({ nome, papel: papeis[i] ?? '', personalidade: pers[i] ?? '', modelo: modelosEsc[i] ?? '', raciocinio: racs[i] === '1' })),
+    }, cfg.modelos, await repo.lerAjustes(sql), 'prender');
+    if ('erro' in v) return c.text(v.erro, v.status);
+    const id = await repo.criarSala(sql, v.sala);
     return c.redirect(`/salas/${id}`, 303);
+  });
+
+  app.get('/api/salas', async (c) => c.json(await repo.listarSalas(sql)));
+
+  // Mesmas regras do formulário; sem `membros`, os 3 membros padrão da tela.
+  app.post('/api/salas', async (c) => {
+    const corpo = await c.req.json().catch(() => null);
+    if (!corpo || typeof corpo !== 'object' || Array.isArray(corpo)) return c.json({ erro: 'corpo precisa ser um objeto JSON' }, 400);
+    const b = corpo as Record<string, unknown>;
+    if (!Array.isArray(b.assuntos) || (b.membros != null && !Array.isArray(b.membros))) {
+      return c.json({ erro: 'assuntos precisa ser uma lista, e membros também (ou ausente)' }, 400);
+    }
+    const membros = b.membros == null
+      ? MEMBROS_PADRAO.map((m) => ({ nome: m.nome, papel: m.papel, personalidade: m.personalidade, modelo: cfg.modelos[0], raciocinio: false }))
+      : (b.membros as unknown[]).map(objeto).map((m) => ({ nome: m.nome, papel: m.papel, personalidade: m.personalidade, modelo: m.modelo, raciocinio: m.raciocinio === true }));
+    const v = validarSala({
+      titulo: b.titulo, rodadas: b.rodadas,
+      assuntos: (b.assuntos as unknown[]).map(objeto).map((a) => ({ titulo: a.titulo, texto: a.texto })),
+      membros,
+    }, cfg.modelos, await repo.lerAjustes(sql), 'recusar');
+    if ('erro' in v) return c.json({ erro: v.erro }, v.status);
+    return c.json({ id: await repo.criarSala(sql, v.sala) }, 201);
+  });
+
+  app.get('/api/salas/:id', async (c) => {
+    if (!idValido(c.req.param('id'))) return c.json({ erro: 'sala não encontrada' }, 404);
+    const desde = c.req.query('desde') ?? '';
+    if (desde !== '' && !/^\d{1,15}$/.test(desde)) return c.json({ erro: 'desde precisa ser o id de uma fala' }, 400);
+    const sala = await repo.lerSala(sql, Number(c.req.param('id')));
+    if (!sala) return c.json({ erro: 'sala não encontrada' }, 404);
+    return c.json({ sala, falas: await repo.listarFalas(sql, sala.id, Number(desde || 0)) });
   });
 
   app.get('/salas/:id', async (c) => {

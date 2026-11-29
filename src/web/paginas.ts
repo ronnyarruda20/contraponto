@@ -19,7 +19,7 @@ export function paginaEntrar(erro: boolean): string {
 </main>`);
 }
 
-const MEMBROS_PADRAO = [
+export const MEMBROS_PADRAO = [
   { nome: 'Cética', papel: 'Cliente desconfiada que precisa ser convencida com número', personalidade: 'Desconfia de tudo e pede prova e número.' },
   { nome: 'Pragmático', papel: 'Consultor financeiro de pequenas empresas', personalidade: 'Pergunta quanto custa, quanto demora e qual o primeiro passo.' },
   { nome: 'Provocadora', papel: 'Estrategista de marketing', personalidade: 'Faz a pergunta incômoda que ninguém fez.' },
