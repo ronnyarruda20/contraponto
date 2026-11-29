@@ -5,6 +5,7 @@ import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
 import { grafoAcervo, lerAjustesRodada, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
+import { lerMonitor } from '../db/monitor.js';
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
@@ -15,6 +16,7 @@ import type { Evento, Executor } from '../sala/executor.js';
 import { criarAuth } from './auth.js';
 import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
 import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
+import { paginaMonitor } from './paginaMonitor.js';
 import { exigirToken } from './token.js';
 
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
@@ -33,6 +35,7 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
   app.use('/palco.css', serveStatic({ root: './public' }));
   app.use('/sala.js', serveStatic({ root: './public' }));
   app.use('/acervo.js', serveStatic({ root: './public' }));
+  app.use('/monitor.js', serveStatic({ root: './public' }));
   app.use('/vendor/cytoscape.min.js', serveStatic({
     root: './node_modules/cytoscape/dist',
     rewriteRequestPath: (p) => p.replace(/^\/vendor/, ''),
@@ -104,6 +107,8 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
 
   app.get('/acervo', (c) => c.html(paginaAcervo()));
   app.get('/api/acervo', async (c) => c.json(await grafoAcervo(sql)));
+  app.get('/monitor', (c) => c.html(paginaMonitor()));
+  app.get('/api/monitor', async (c) => c.json(await lerMonitor(sql)));
   app.get('/api/ideias/:id', async (c) => {
     const texto = c.req.param('id');
     if (!/^\d{1,15}$/.test(texto) || Number(texto) === 0) return c.notFound();

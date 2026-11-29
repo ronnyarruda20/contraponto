@@ -115,3 +115,33 @@ legend { font-weight: 500; margin-bottom: 6px; }
 .ajustes { max-width: 760px; margin: 0 auto; padding: 0 24px 60px; }
 .ajustes h2 { margin: 0; font-weight: 500; }
 .ok { color: #3EE68B; margin: 0; }
+
+/* Plano 5: monitor do coletor */
+.monitor { max-width: 1100px; margin: 0 auto; padding: 0 24px 60px; display: grid; gap: 16px; }
+.monitor > * { min-width: 0; margin: 0; }
+.monitor-resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+.monitor-cartao { padding: 14px 16px; display: grid; gap: 6px; align-content: start; }
+.monitor-rotulo { text-transform: uppercase; letter-spacing: .08em; }
+.monitor-valor { font-size: 26px; font-weight: 500; }
+.monitor-alerta { border-color: rgba(255,77,109,.5); }
+.monitor-atrasado { justify-self: start; color: #FF4D6D; border: 1px solid rgba(255,77,109,.5); }
+.monitor-bloco { padding: 18px 22px; display: grid; gap: 12px; }
+.monitor-bloco h2 { margin: 0; font-weight: 500; font-size: 18px; }
+.monitor-bloco p { margin: 0; }
+.monitor-trilha { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.monitor-trilha li { padding: 5px 12px; border-radius: 999px; background: rgba(255,255,255,.035); color: var(--mudo); text-transform: uppercase; letter-spacing: .06em; }
+.monitor-trilha li.atual { color: var(--escuro); background: #FFB547; font-weight: 500; }
+.monitor-trilha li.atual.falhou { background: #FF4D6D; }
+.monitor-fios { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.monitor-fios a { border-bottom: 1px solid var(--linha); }
+.monitor-temas { display: flex; flex-wrap: wrap; gap: 6px; }
+.monitor-rolagem { overflow-x: auto; }
+.monitor-tabela { border-collapse: collapse; width: 100%; font-size: 14px; }
+.monitor-tabela th, .monitor-tabela td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--linha); vertical-align: top; }
+.monitor-tabela thead th { color: var(--mudo); font-weight: 500; text-transform: uppercase; letter-spacing: .08em; white-space: nowrap; }
+.monitor-tabela td { overflow-wrap: anywhere; }
+.monitor-tabela tr.falhou td { background: rgba(255,77,109,.07); }
+.monitor-ok { background: #3EE68B; box-shadow: 0 0 8px #3EE68B; }
+.monitor-falha { background: #FF4D6D; box-shadow: 0 0 8px #FF4D6D; }
+.monitor-erro { color: #FF4D6D; }
+@media (max-width: 900px) { .monitor { padding: 0 16px 40px; } .monitor-valor { font-size: 22px; } }

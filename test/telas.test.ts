@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { lerAjustesRodada } from '../src/db/acervo.js';
+import { gravarEstado } from '../src/externo/estado.js';
 import type { Sql } from '../src/db/conexao.js';
 import * as repo from '../src/db/repositorio.js';
 import { membrosRodada } from '../src/rodada/rodada.js';
@@ -122,5 +123,34 @@ describe('ajustes', () => {
     expect((await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: grande }))).status).toBe(413);
     expect((await t.app.request('/ajustes', { method: 'POST', body: new URLSearchParams({ contexto_dono: 'x' }) })).status).toBe(401);
     expect((await lerAjustesRodada(sql)).contextoDono).toBe('Sou dev <Java>, não sugerir curso.');
+  });
+});
+
+describe('tela do monitor', () => {
+  const NOME = 'feed<script>alert(1)</script>';
+
+  it('exige sessão, traz a navegação e o script, e não escreve dado do retrato no HTML', async () => {
+    const sem = await t.app.request('/monitor');
+    expect(sem.status).toBe(303);
+    expect(sem.headers.get('location')).toBe('/entrar');
+    await gravarEstado(sql, { origem: 'coletor', totalItens: 1, itens24h: 1, fontes: [{ fonte: NOME, tema: 't', ok: false, lidos: 0, erro: null, lidaEm: null, itens24h: 0, itensTotal: 0 }] });
+    const p = await pagina('/monitor');
+    expect(p).toContain('href="/monitor"');
+    expect(p).toContain('<script type="module" src="/monitor.js"></script>');
+    expect(p).toContain('id="monitor-resumo"');
+    expect(p).not.toContain('<script>alert(1)');
+    expect(p).not.toContain('feed&lt;script');
+  });
+
+  it('a API exige sessão e devolve o nome intacto como texto; o script é servido sem innerHTML', async () => {
+    expect((await t.app.request('/api/monitor')).status).toBe(401);
+    const r = await t.app.request('/api/monitor', t.comSessao());
+    expect(r.status).toBe(200);
+    const m = await r.json();
+    expect(m.coletores[0].fontes[0].fonte).toBe(NOME);
+    const js = await t.app.request('/monitor.js');
+    expect(js.status).toBe(200);
+    expect(js.headers.get('content-type')).toMatch(/javascript/);
+    expect(await js.text()).not.toContain('innerHTML');
   });
 });
