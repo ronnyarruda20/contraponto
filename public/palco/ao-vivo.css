@@ -18,7 +18,7 @@ body.aovivo-corpo .topo { padding: 14px 28px; }
 .tela .palco { width: 100%; height: auto; margin: 0; min-height: 0; justify-self: stretch; }
 .tela-fala { --cor: #A99BFF; min-height: 4.4em; max-height: 38vh; overflow: hidden; padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--cor) 40%, transparent); }
 .tela-fala .autor { color: var(--cor); font-weight: 500; font-size: 14px; }
-.tela-fala .texto { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.4; font-size: clamp(18px, 1.9vw, 30px);
+.tela-fala .texto { margin: 4px 0 0; white-space: pre-wrap; line-height: 1.4; font-size: clamp(16px, 1.5vw, 24px);
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
 .tela-fala.veredito .texto { font-weight: 500; }
 .tela-fala .pal { opacity: .12; transition: opacity .25s; }
@@ -27,8 +27,8 @@ body.aovivo-corpo .topo { padding: 14px 28px; }
 .tela-fala .pal.citado.dita { color: var(--cor-citado); text-decoration: underline; text-underline-offset: 4px; }
 
 /* Com várias salas na tela, o texto diminui e cabe menos linha. */
-.mosaico[data-telas="2"] .texto, .mosaico[data-telas="3"] .texto, .mosaico[data-telas="4"] .texto { font-size: clamp(15px, 1.3vw, 20px); -webkit-line-clamp: 4; }
-.mosaico[data-telas="5"] .texto, .mosaico[data-telas="6"] .texto { font-size: clamp(13px, 1.05vw, 17px); -webkit-line-clamp: 4; }
+.mosaico[data-telas="2"] .texto, .mosaico[data-telas="3"] .texto, .mosaico[data-telas="4"] .texto { font-size: clamp(14px, 1.15vw, 18px); -webkit-line-clamp: 4; }
+.mosaico[data-telas="5"] .texto, .mosaico[data-telas="6"] .texto { font-size: clamp(13px, 0.95vw, 16px); -webkit-line-clamp: 4; }
 .mosaico:not([data-telas="1"]) .tela-titulo { font-size: clamp(14px, 1.2vw, 18px); }
 .mosaico:not([data-telas="1"]) .palco-legenda span { display: none; }
 
