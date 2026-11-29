@@ -60,6 +60,65 @@ export function validarAjustes(corpo: unknown): { mudancas: [ChaveAjuste, string
   return { mudancas };
 }
 
+/**
+ * Ajustes da fila de análise. Ficam fora de REGRAS de propósito: a API de ajustes e o MCP não ligam a fila nem mexem
+ * no teto (só a página /ajustes, com sessão do dono). O teto é em dólares, com centavos.
+ */
+export const REGRAS_FILA = {
+  fila_intervalo_min: { min: 5, max: 1440, inteiro: true },
+  fila_teto_usd_dia: { min: 0.01, max: 20, inteiro: false },
+} as const;
+export type AjustesFila = {
+  ligada: boolean; intervaloMin: number; tetoUsdDia: number;
+  /** Último motivo de falha quando a fila se desligou sozinha; '' quando não foi isso. */
+  motivoParada: string;
+};
+
+export async function lerAjustesFila(sql: Sql): Promise<AjustesFila> {
+  const v = Object.fromEntries((await sql`SELECT chave, valor FROM ajuste WHERE chave LIKE 'fila\\_%'`).map((l) => [l.chave as string, String(l.valor)]));
+  const n = (t: string | undefined, padrao: number) => (t != null && Number.isFinite(Number(t)) && t.trim() !== '' ? Number(t) : padrao);
+  return {
+    ligada: v.fila_ligada === '1',
+    intervaloMin: n(v.fila_intervalo_min, 15),
+    tetoUsdDia: n(v.fila_teto_usd_dia, 1),
+    motivoParada: v.fila_motivo_parada ?? '',
+  };
+}
+
+/** Formulário da página: a caixa marcada liga; intervalo e teto presos no intervalo (vazio ou ilegível mantém o atual). */
+export function prenderFila(f: Record<string, unknown>, atual: AjustesFila): { ligada: boolean; intervaloMin: number; tetoUsdDia: number } {
+  const prenderUm = (chave: keyof typeof REGRAS_FILA, v: unknown, a: number) => {
+    const r = REGRAS_FILA[chave];
+    const bruto = typeof v === 'string' ? v.trim().replace(',', '.') : v;
+    const n = r.inteiro ? Math.round(Number(bruto)) : Math.round(Number(bruto) * 100) / 100;
+    return bruto === '' || bruto == null || !Number.isFinite(n) ? a : Math.min(r.max, Math.max(r.min, n));
+  };
+  return {
+    ligada: f.fila_ligada === '1',
+    intervaloMin: prenderUm('fila_intervalo_min', f.fila_intervalo_min, atual.intervaloMin),
+    tetoUsdDia: prenderUm('fila_teto_usd_dia', f.fila_teto_usd_dia, atual.tetoUsdDia),
+  };
+}
+
+/**
+ * Ligar (de desligada para ligada) zera o motivo de "desligada sozinha" e recomeça a conta das falhas seguidas:
+ * `fila_ligada_em` guarda o relógio do banco, o mesmo do `concluida_em` dos itens.
+ */
+export async function gravarAjustesFila(sql: Sql, novo: { ligada: boolean; intervaloMin: number; tetoUsdDia: number }): Promise<void> {
+  await sql.begin(async (tx) => {
+    const [l] = await tx`SELECT valor FROM ajuste WHERE chave = 'fila_ligada' FOR UPDATE`;
+    const gravar = (chave: string, valor: string) =>
+      tx`INSERT INTO ajuste (chave, valor) VALUES (${chave}, ${valor}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;
+    if (novo.ligada && l?.valor !== '1') {
+      await gravar('fila_motivo_parada', '');
+      await tx`INSERT INTO ajuste (chave, valor) VALUES ('fila_ligada_em', now()::text) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;
+    }
+    await gravar('fila_ligada', novo.ligada ? '1' : '0');
+    await gravar('fila_intervalo_min', String(novo.intervaloMin));
+    await gravar('fila_teto_usd_dia', String(novo.tetoUsdDia));
+  });
+}
+
 export async function gravarAjustes(sql: Sql, mudancas: [ChaveAjuste, string][]): Promise<void> {
   await sql.begin(async (tx) => {
     for (const [chave, valor] of mudancas) {

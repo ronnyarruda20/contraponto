@@ -123,9 +123,10 @@ export function validarCurador(dados: unknown, ideias: Map<number, EstadoIdeia>,
 
 export type ResultadoCurador = { contagens: Contagens; destaques: { id: number; titulo: string }[] };
 
-/** `depois` roda dentro da mesma transação, depois das operações: se lançar, o acervo volta ao que era. */
+/** `depois` roda dentro da mesma transação, depois das operações: se lançar, o acervo volta ao que era.
+ *  `rodadaId` nulo: análise da fila cuja rodada de origem foi apagada (eventos e relações ficam sem rodada). */
 export async function aplicarCurador(
-  sql: Sql, rodadaId: number, saida: SaidaCurador,
+  sql: Sql, rodadaId: number | null, saida: SaidaCurador,
   depois?: (tx: Sql, resultado: ResultadoCurador) => Promise<void>,
 ): Promise<ResultadoCurador> {
   return sql.begin(async (tx) => {
