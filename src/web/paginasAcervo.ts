@@ -1,4 +1,6 @@
 import { ESTADOS, type EstadoIdeia } from '../db/acervo.js';
+import { MAX_FALHAS_SEGUIDAS } from '../fila/fila.js';
+import type { AjustesFila } from './ajustes.js';
 import { html } from './html.js';
 import { layout, topo } from './layout.js';
 
@@ -23,7 +25,10 @@ ${topo('acervo')}
 </main>`, html`<script src="/vendor/cytoscape.min.js"></script><script type="module" src="/acervo.js"></script>`);
 }
 
-export function paginaAjustes(a: { contextoDono: string; maxItensRodada: number; maxIdeiasDebate: number; rodadasDiaria: number }, salvo: boolean): string {
+export function paginaAjustes(
+  a: { contextoDono: string; maxItensRodada: number; maxIdeiasDebate: number; rodadasDiaria: number }, salvo: boolean,
+  fila: AjustesFila = { ligada: false, intervaloMin: 15, tetoUsdDia: 1, motivoParada: '' },
+): string {
   return layout('Ajustes', html`
 ${topo('ajustes')}
 <main class="ajustes">
@@ -38,6 +43,13 @@ ${topo('ajustes')}
     <label>Itens por rodada (1 a 40) <input name="max_itens_rodada" type="number" min="1" max="40" value="${a.maxItensRodada}"></label>
     <label>Ideias em debate por dia (1 a 8) <input name="max_ideias_debate" type="number" min="1" max="8" value="${a.maxIdeiasDebate}"></label>
     <label>Rodadas de conversa por dia (1 a 6) <input name="rodadas_diaria" type="number" min="1" max="6" value="${a.rodadasDiaria}"></label>
+    <h2>Fila de análise</h2>
+    <input type="hidden" name="fila_form" value="1">
+    ${!fila.ligada && fila.motivoParada ? html`<p class="mono mudo">A fila se desligou sozinha depois de ${MAX_FALHAS_SEGUIDAS} falhas seguidas: ${fila.motivoParada}</p>` : ''}
+    <label><input name="fila_ligada" type="checkbox" value="1"${fila.ligada ? html` checked` : ''}> Fila ligada</label>
+    <p class="mono mudo">Analisa, uma por vez, as propostas do brainstorm que não foram a debate: sala, notas e curador, como a rodada diária. Gasta DeepSeek a cada análise.</p>
+    <label>Intervalo entre análises, em minutos (5 a 1440) <input name="fila_intervalo_min" type="number" min="5" max="1440" value="${fila.intervaloMin}"></label>
+    <label>Teto por dia, em dólares (0,01 a 20) <input name="fila_teto_usd_dia" type="number" min="0.01" max="20" step="0.01" value="${fila.tetoUsdDia}"></label>
     <button class="botao">Salvar</button>
   </form>
 </main>`);

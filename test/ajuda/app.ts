@@ -2,6 +2,7 @@
 import bcrypt from 'bcryptjs';
 import type { Config } from '../../src/config.js';
 import type { Sql } from '../../src/db/conexao.js';
+import { criarFila } from '../../src/fila/fila.js';
 import { criarRodadas } from '../../src/rodada/rodada.js';
 import { criarExecutor } from '../../src/sala/executor.js';
 import { criarApp } from '../../src/web/app.js';
@@ -21,11 +22,12 @@ export async function appDeTeste(
   const cli = op.cliente ?? clienteRodada();
   const executor = criarExecutor({ sql, cliente: cli, modeloRelator: 'deepseek-v4-pro' });
   const rodadas = criarRodadas({ sql, cliente: cli, executor, modelos: { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' } });
-  const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: op.deepseekEmUso });
+  const fila = criarFila({ sql, cliente: cli, executor, modelos: { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' } });
+  const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: op.deepseekEmUso, fila });
   const r = await app.request('/entrar', { method: 'POST', body: new URLSearchParams({ senha: 'certa' }) });
   const cookie = r.headers.get('set-cookie')!.split(';')[0];
   const comSessao = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { ...(init.headers as object), cookie } });
   const comOperador = (init: RequestInit = {}): RequestInit =>
     ({ ...init, headers: { 'content-type': 'application/json', ...(init.headers as object), authorization: `Bearer ${TOKEN_OPERADOR}` } });
-  return { app, rodadas, executor, cli, comSessao, comOperador };
+  return { app, rodadas, fila, executor, cli, comSessao, comOperador };
 }

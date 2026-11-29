@@ -5,6 +5,7 @@ import { migrar } from './db/migrar.js';
 import { lerAjustes, pausarRodando } from './db/repositorio.js';
 import { falharGerando } from './db/sintese.js';
 import { criarCliente } from './deepseek/cliente.js';
+import { criarFila } from './fila/fila.js';
 import { criarRodadas } from './rodada/rodada.js';
 import { criarExecutor } from './sala/executor.js';
 import { criarApp } from './web/app.js';
@@ -29,9 +30,15 @@ const rodadas = criarRodadas({
 });
 const presas = await rodadas.recuperar();
 if (presas) console.log(`${presas} rodada(s) marcadas como falhou (o app reiniciou)`);
+const fila = criarFila({
+  sql, cliente, executor,
+  modelos: { rapido: cfg.modelos[0], forte: cfg.modelos[1] ?? cfg.modelos[0] },
+});
+const filaPresa = await fila.recuperar();
+if (filaPresa) console.log(`${filaPresa} item(ns) da fila de análise estavam no meio (o app reiniciou)`);
 if (cfg.deepseekUrl) { const u = new URL(cfg.deepseekUrl); console.log(`DEEPSEEK_URL ativo: ${u.protocol}//${u.host}`); }
 if (!cfg.entradaToken) console.log('ENTRADA_TOKEN vazio: entrada de itens e rodada diária desligadas');
-const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: cliente.emUso });
+const app = criarApp({ sql, executor, cfg, rodadas, deepseekEmUso: cliente.emUso, fila });
 
 const servidor = serve({ fetch: app.fetch, port: cfg.porta }, (i) => console.log(`Contraponto em http://localhost:${i.port}`));
 
@@ -47,5 +54,11 @@ function sair(sinal: string) {
     sql.end({ timeout: 2 }).finally(() => process.exit(0));
   });
 }
+// A fila decide a cada 30 s se começa uma análise (o intervalo de verdade é o do ajuste). `tick` nunca rejeita.
+setInterval(() => {
+  if (saindo) return;
+  void fila.tick().then((r) => { if (r === 'iniciou') console.log('fila de análise: começou uma análise'); });
+}, 30_000).unref();
+
 process.on('SIGTERM', () => sair('SIGTERM'));
 process.on('SIGINT', () => sair('SIGINT'));

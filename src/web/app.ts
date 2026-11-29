@@ -13,9 +13,10 @@ import { resumoRodadas } from '../db/rodadas.js';
 import { custoSinteses, lerEstadoSintese } from '../db/sintese.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
 import { gravarEstado, validarEstado } from '../externo/estado.js';
+import type { Fila } from '../fila/fila.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
-import { gravarAjustes, lerTodosAjustes, MAX_CONTEXTO, prender, validarAjustes } from './ajustes.js';
+import { gravarAjustes, gravarAjustesFila, lerAjustesFila, lerTodosAjustes, MAX_CONTEXTO, prender, prenderFila, validarAjustes } from './ajustes.js';
 import { criarAuth } from './auth.js';
 import { montarMarkdown } from './exportar.js';
 import { MEMBROS_PADRAO, paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
@@ -33,6 +34,8 @@ export function criarApp(dep: {
   sql: Sql; executor: Executor; cfg: Config; rodadas: ReturnType<typeof criarRodadas>;
   /** Chamadas à DeepSeek no ar agora (o `emUso` do cliente), para o diagnóstico. */
   deepseekEmUso?: () => number;
+  /** Fila de análise contínua; sem ela, GET /api/fila responde 503. */
+  fila?: Fila;
 }) {
   const { sql, executor, cfg, rodadas } = dep;
   const deepseekEmUso = dep.deepseekEmUso ?? (() => 0);
@@ -102,7 +105,7 @@ export function criarApp(dep: {
 
   app.use('*', exigir);
 
-  app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1')));
+  app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1', await lerAjustesFila(sql))));
 
   // 20.000 caracteres acentuados viram até ~240 KB no formulário (UTF-8 + percent-encoding): 512 KB dá folga.
   app.post('/ajustes', bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.text('Formulário grande demais.', 413) }), async (c) => {
@@ -114,6 +117,8 @@ export function criarApp(dep: {
     await repo.gravarTexto(sql, 'max_itens_rodada', String(prender('max_itens_rodada', f.max_itens_rodada, atuais.maxItensRodada)));
     await repo.gravarTexto(sql, 'max_ideias_debate', String(prender('max_ideias_debate', f.max_ideias_debate, atuais.maxIdeiasDebate)));
     await repo.gravarTexto(sql, 'rodadas_diaria', String(prender('rodadas_diaria', f.rodadas_diaria, atuais.rodadasDiaria)));
+    // Só mexe na fila quando o formulário traz a seção dela (a caixa desmarcada não manda nada).
+    if (f.fila_form === '1') await gravarAjustesFila(sql, prenderFila(f, await lerAjustesFila(sql)));
     return c.redirect('/ajustes?salvo=1', 303);
   });
 
@@ -284,6 +289,7 @@ export function criarApp(dep: {
   });
 
   app.get('/api/diagnostico', async (c) => c.json(await lerDiagnostico(sql, deepseekEmUso())));
+  app.get('/api/fila', async (c) => (dep.fila ? c.json(await dep.fila.estado()) : c.json({ erro: 'fila de análise indisponível neste servidor' }, 503)));
 
   app.get('/api/ajustes', async (c) => c.json(await lerTodosAjustes(sql)));
   app.put('/api/ajustes', bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.json({ erro: 'corpo grande demais' }, 413) }), async (c) => {

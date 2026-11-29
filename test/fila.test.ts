@@ -1,0 +1,356 @@
+// test/fila.test.ts
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { Sql } from '../src/db/conexao.js';
+import * as repo from '../src/db/repositorio.js';
+import { gravarItens, validarEntrada } from '../src/externo/entrada.js';
+import { criarFila } from '../src/fila/fila.js';
+import { criarExecutor } from '../src/sala/executor.js';
+import { gravarAjustesFila, lerAjustesFila, prenderFila } from '../src/web/ajustes.js';
+import { appDeTeste } from './ajuda/app.js';
+import { bancoDeTeste } from './ajuda/banco.js';
+import { clienteRodada } from './ajuda/clienteRodada.js';
+
+let sql: Sql;
+beforeAll(async () => {
+  sql = await bancoDeTeste();
+  // Preço cheio por milhão: flash 1 entrada / 2 saída; pro 2 / 4. Cada chamada falsa usa 100 de entrada e 50 de saída.
+  await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day'), ('deepseek-v4-pro', 2, 0.2, 4, now() - interval '1 day')`;
+});
+afterAll(() => sql.end());
+
+const modelos = { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' };
+// Segunda 12:00 UTC: fora do pico (fator 0,5).
+const T = new Date('2026-12-21T12:00:00Z');
+const min = (n: number) => new Date(T.getTime() + n * 60_000);
+
+function montar(cli = clienteRodada(), agora = () => T, op: { forte?: string; executor?: ReturnType<typeof criarExecutor> } = {}) {
+  const executor = op.executor ?? criarExecutor({ sql, cliente: cli, agora, modeloRelator: 'deepseek-v4-pro' });
+  return { fila: criarFila({ sql, cliente: cli, executor, modelos: { ...modelos, forte: op.forte ?? modelos.forte }, agora }), executor, cli };
+}
+const ligar = (intervaloMin = 15, tetoUsdDia = 1) => gravarAjustesFila(sql, { ligada: true, intervaloMin, tetoUsdDia });
+async function enfileirar(titulo: string, itens: number[] = []) {
+  const [l] = await sql`INSERT INTO fila_analise (chave, titulo, descricao, itens) VALUES (${`c${Math.floor(Math.random() * 1e9)}`}, ${titulo}, ${`descrição de ${titulo}`}, ${sql.json(itens)}) RETURNING id`;
+  return Number(l.id);
+}
+const item = async (id: number) => (await sql`SELECT * FROM fila_analise WHERE id = ${id}`)[0];
+async function chegam(...ids: string[]) {
+  const v = validarEntrada({ origem: 'coletor', itens: ids.map((id) => ({ id_origem: id, fonte: 'hn', tema: 'dinheiro', titulo: `Item ${id}`, resumo: `resumo ${id}` })) });
+  if ('erro' in v) throw new Error(v.erro);
+  await gravarItens(sql, v.origem, v.itens);
+  return (await sql`SELECT id FROM item_externo WHERE id_origem IN ${sql(ids)} ORDER BY id`).map((l) => Number(l.id));
+}
+const curadorCria = (titulo: string) => (user: string) => {
+  const it = Number(user.match(/\[item #(\d+)\]/)?.[1]);
+  return { relatorio: `Nasceu ${titulo}.`, destaques: ['n1'], operacoes: [{ op: 'criar', ref: 'n1', titulo, descricao: 'D', teste: 'falar com 5 donos', motivo: `item ${it}`, itens: Number.isFinite(it) ? [it] : [], relacoes: [] }] };
+};
+
+beforeEach(async () => {
+  await sql`DELETE FROM fila_analise`;
+  await sql`DELETE FROM rodada`;
+  await gravarAjustesFila(sql, { ligada: false, intervaloMin: 15, tetoUsdDia: 1 });
+  await repo.gravarTexto(sql, 'fila_motivo_parada', '');
+});
+
+describe('tick: por que não começa', () => {
+  it('desligada: não começa e não chama a IA', async () => {
+    await enfileirar('A');
+    const { fila, cli } = montar();
+    expect(await fila.tick()).toBe('desligada');
+    expect(cli.chamadas).toEqual({ triagem: 0, divergir: 0, votos: 0, falas: 0, notas: 0, curador: 0 });
+  });
+
+  it('já há item analisando', async () => {
+    await ligar();
+    const id = await enfileirar('A');
+    await enfileirar('B');
+    await sql`UPDATE fila_analise SET estado = 'analisando', iniciada_em = ${min(-60)} WHERE id = ${id}`;
+    expect(await montar().fila.tick()).toBe('já há uma análise em andamento');
+  });
+
+  it('rodada diária em andamento', async () => {
+    await ligar();
+    await enfileirar('A');
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-21', 'debatendo')`;
+    const { fila } = montar();
+    expect(await fila.tick()).toBe('rodada diária em andamento');
+    expect((await fila.estado()).motivoParada).toBe('rodada diária em andamento');
+  });
+
+  it('intervalo: conta do último início, com o relógio injetado', async () => {
+    await ligar(15);
+    const feito = await enfileirar('Feito');
+    await sql`UPDATE fila_analise SET estado = 'ok', iniciada_em = ${min(-10)}, concluida_em = now() WHERE id = ${feito}`;
+    await enfileirar('A');
+    const { fila } = montar();
+    expect(await fila.tick()).toBe('esperando o intervalo');
+    const e = await fila.estado();
+    expect(e.motivoParada).toBeNull();
+    expect(e.proximaEm).toBe(min(5).toISOString());
+    // 16 minutos depois do último início já pode.
+    const depois = montar(clienteRodada({ curador: curadorCria('Ideia do intervalo') }), () => min(6));
+    expect(await depois.fila.tick()).toBe('iniciou');
+    await depois.fila.aguardar();
+  });
+
+  it('teto: soma o gasto de hoje em São Paulo; o de ontem não conta', async () => {
+    await ligar(15, 1);
+    // 02:30 UTC do dia 22 = 23:30 do dia 21 em São Paulo.
+    const agora = () => new Date('2026-12-22T02:30:00Z');
+    const hoje = await enfileirar('Hoje');
+    const ontem = await enfileirar('Ontem');
+    await sql`UPDATE fila_analise SET estado = 'ok', iniciada_em = '2026-12-21T12:00:00Z', concluida_em = now(), custo_usd = 0.6 WHERE id = ${hoje}`;
+    await sql`UPDATE fila_analise SET estado = 'ok', iniciada_em = '2026-12-21T02:00:00Z', concluida_em = now(), custo_usd = 5 WHERE id = ${ontem}`;
+    const espera = await enfileirar('Espera');
+    const { fila } = montar(clienteRodada(), agora);
+    expect((await fila.estado()).gastoHojeUsd).toBeCloseTo(0.6);
+    await sql`UPDATE fila_analise SET custo_usd = 1 WHERE id = ${hoje}`;
+    expect(await fila.tick()).toBe('teto do dia atingido');
+    expect(await fila.estado()).toMatchObject({ motivoParada: 'teto do dia atingido', proximaEm: null, gastoHojeUsd: 1 });
+    expect((await item(espera)).estado).toBe('aguardando');
+  });
+
+  it('sem preço de um modelo: não começa, porque o teto não teria como ser conferido', async () => {
+    await ligar();
+    await enfileirar('A');
+    expect(await montar(clienteRodada(), () => T, { forte: 'modelo-sem-preco' }).fila.tick()).toMatch(/sem preço cadastrado para modelo-sem-preco/);
+  });
+
+  it('fila vazia', async () => {
+    await ligar();
+    const { fila } = montar();
+    expect(await fila.tick()).toBe('fila vazia');
+    expect((await fila.estado()).motivoParada).toBe('fila vazia');
+  });
+});
+
+describe('análise', () => {
+  it('completa: abre a sala, dá nota, cura, põe a ideia no acervo e grava nota e custo', async () => {
+    await ligar();
+    const [i1, i2] = await chegam('fa1', 'fa2');
+    const id = await enfileirar('Revenda de kit escolar', [i1, i2, 999_999]);
+    await enfileirar('Depois');
+    const { fila, cli } = montar(clienteRodada({ curador: curadorCria('Kit escolar por assinatura') }));
+    expect(await fila.tick()).toBe('iniciou');
+    // Enquanto analisa, outro tick não começa outra.
+    expect(await fila.tick()).toBe('já há uma análise em andamento');
+    await fila.aguardar();
+
+    const l = await item(id);
+    expect(l).toMatchObject({ estado: 'ok', tentativas: 1, motivo: null });
+    expect(Number(l.nota_media)).toBe(7);
+    expect(l.resultado).toMatchObject({ texto: 'Nasceu Kit escolar por assinatura.', contagens: { nasceram: 1 }, destaques: [{ titulo: 'Kit escolar por assinatura' }] });
+    expect(l.resultado.notas).toHaveLength(3);
+    const sala = (await repo.lerSala(sql, Number(l.sala_id)))!;
+    expect(sala.titulo).toBe('Fila · Revenda de kit escolar');
+    expect(sala.membros.map((m) => m.nome)).toEqual(['Caçador', 'Cético', 'Pragmático']);
+    expect(sala.assuntos.map((a) => a.titulo)).toEqual(['Ideia em debate', 'Itens do dia que a sustentam']);
+    expect(sala.assuntos[0].texto).toBe('Revenda de kit escolar\ndescrição de Revenda de kit escolar');
+    expect(sala.assuntos[1].texto).toContain('resumo fa2');
+    expect(cli.chamadas).toMatchObject({ falas: 6, notas: 3, curador: 1 });
+
+    const [ideia] = await sql`SELECT id FROM ideia WHERE titulo = 'Kit escolar por assinatura'`;
+    expect(ideia).toBeTruthy();
+    expect((await sql`SELECT rodada_id FROM ideia_evento WHERE ideia_id = ${ideia.id}`).map((e) => e.rodada_id)).toEqual([null]);
+
+    // Custo = falas + sínteses da sala (do banco) + 3 notas (flash) + curador (pro), a meio preço fora do pico.
+    const [s] = await sql`SELECT (SELECT sum(custo_usd) FROM fala WHERE sala_id = ${l.sala_id}) f, (SELECT sum(custo_usd) FROM sala_sintese WHERE sala_id = ${l.sala_id}) x`;
+    const notas = 3 * ((100 * 1 + 50 * 2) / 1e6) * 0.5;
+    const curador = ((100 * 2 + 50 * 4) / 1e6) * 0.5;
+    expect(Number(s.f)).toBeGreaterThan(0);
+    expect(Number(l.custo_usd)).toBeCloseTo(Number(s.f) + Number(s.x ?? 0) + notas + curador, 12);
+
+    const e = await fila.estado();
+    expect(e.atual).toBeNull();
+    expect(e.recentes[0]).toEqual({
+      id, titulo: 'Revenda de kit escolar', estado: 'ok', salaId: Number(l.sala_id), notaMedia: 7, resumo: 'Nasceu Kit escolar por assinatura.', concluidaEm: new Date(l.concluida_em).toISOString(),
+    });
+    expect(e.gastoHojeUsd).toBeCloseTo(Number(l.custo_usd), 12);
+    expect(e.aguardando).toEqual({ total: 1, itens: [{ id: id + 1, titulo: 'Depois' }] });
+    expect(e.proximaEm).toBe(min(15).toISOString());
+  });
+
+  it('falha da IA no debate: item falhou com motivo e custo, sem nova tentativa', async () => {
+    await ligar();
+    const id = await enfileirar('Debate que cai');
+    const { fila, cli } = montar(clienteRodada({ falhaFala: () => true }));
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    const l = await item(id);
+    expect(l.estado).toBe('falhou');
+    expect(l.motivo).toMatch(/falha da IA: erro na API da DeepSeek/);
+    expect(l.custo_usd).not.toBeNull();
+    expect(cli.chamadas.notas + cli.chamadas.curador).toBe(0);
+    // Não volta para a fila: o próximo tick (depois do intervalo) não acha nada.
+    expect(await montar(clienteRodada(), () => min(30)).fila.tick()).toBe('fila vazia');
+    expect((await fila.estado()).recentes[0]).toMatchObject({ id, estado: 'falhou', resumo: l.motivo });
+  });
+
+  it('curador fora do formato: falhou, acervo intacto e o custo até ali gravado', async () => {
+    await ligar();
+    const antes = (await sql`SELECT count(*)::int n FROM ideia`)[0].n;
+    const id = await enfileirar('Curador que erra');
+    const { fila } = montar(clienteRodada({ curador: () => 'não é json' }));
+    await fila.tick();
+    await fila.aguardar();
+    const l = await item(id);
+    expect(l).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/^curador falhou/) });
+    expect((await sql`SELECT count(*)::int n FROM ideia`)[0].n).toBe(antes);
+    const [s] = await sql`SELECT sum(custo_usd) f FROM fala WHERE sala_id = ${l.sala_id}`;
+    // Falas + notas + duas tentativas do curador (a do formato), pelo menos.
+    expect(Number(l.custo_usd)).toBeGreaterThan(Number(s.f) + 2 * ((100 * 2 + 50 * 4) / 1e6) * 0.5);
+  });
+
+  it('erro inesperado no executor não rejeita solto: o item falha', async () => {
+    await ligar();
+    const id = await enfileirar('Executor quebrado');
+    const cli = clienteRodada();
+    const real = criarExecutor({ sql, cliente: cli, agora: () => T });
+    const quebrado = { ...real, iniciar: () => Promise.reject(new Error('quebrou ao iniciar')) };
+    const { fila } = montar(cli, () => T, { executor: quebrado });
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect(await item(id)).toMatchObject({ estado: 'falhou', motivo: 'quebrou ao iniciar' });
+  });
+
+  it('três falhas seguidas desligam a fila sozinha; ligar de novo zera o motivo e a conta', async () => {
+    await ligar(5);
+    const ids = [await enfileirar('F1'), await enfileirar('F2'), await enfileirar('F3'), await enfileirar('F4'), await enfileirar('F5')];
+    const cli = clienteRodada({ curador: () => 'não é json' });
+    let agora = T;
+    const { fila } = montar(cli, () => agora);
+    for (let i = 0; i < 3; i++) {
+      agora = min(10 * i);
+      expect(await fila.tick()).toBe('iniciou');
+      await fila.aguardar();
+    }
+    expect((await lerAjustesFila(sql)).ligada).toBe(false);
+    const motivo = /^desligada sozinha depois de 3 falhas seguidas: curador falhou/;
+    expect((await fila.estado()).motivoParada).toMatch(motivo);
+    agora = min(60);
+    expect(await fila.tick()).toMatch(motivo);
+    expect((await item(ids[3])).estado).toBe('aguardando');
+    const chamadas = cli.chamadas.curador;
+
+    // O dono liga de novo: o motivo some e uma falha só não desliga outra vez.
+    await ligar(5);
+    expect((await fila.estado()).motivoParada).toBeNull();
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect((await item(ids[3])).estado).toBe('falhou');
+    expect((await lerAjustesFila(sql)).ligada).toBe(true);
+    expect(cli.chamadas.curador).toBe(chamadas + 2);
+  });
+
+  it('um ok no meio zera a sequência de falhas', async () => {
+    await ligar(5);
+    for (const t of ['A', 'B', 'C', 'D']) await enfileirar(t);
+    let n = 0;
+    // Cada falha gasta duas chamadas do curador (a do formato): a 3ª chamada é a do item B. Falha, ok, falha, falha.
+    const cli = clienteRodada({ curador: (u) => (++n === 3 ? curadorCria(`Ideia ok ${n}`)(u) : 'não é json') });
+    let agora = T;
+    const { fila } = montar(cli, () => agora);
+    for (let i = 0; i < 4; i++) {
+      agora = min(10 * i);
+      expect(await fila.tick()).toBe('iniciou');
+      await fila.aguardar();
+    }
+    expect((await sql`SELECT estado FROM fila_analise ORDER BY id`).map((l) => l.estado)).toEqual(['falhou', 'ok', 'falhou', 'falhou']);
+    expect((await lerAjustesFila(sql)).ligada).toBe(true);
+  });
+});
+
+describe('recuperar', () => {
+  it('na primeira vez o item volta para a fila; na segunda, falha. O gasto da sala interrompida fica no item', async () => {
+    const id = await enfileirar('Interrompida');
+    const salaId = await repo.criarSala(sql, { titulo: 'Fila · Interrompida', rodadas: 1, assuntos: [{ titulo: 'a', texto: 'b' }], membros: [] });
+    await repo.gravarFala(sql, { salaId, autorTipo: 'sistema', salaMembroId: null, texto: 'x', custoUsd: 0.01 });
+    await sql`UPDATE fila_analise SET estado = 'analisando', tentativas = 1, sala_id = ${salaId}, iniciada_em = ${T} WHERE id = ${id}`;
+    const { fila } = montar();
+    expect(await fila.recuperar()).toBe(1);
+    expect(await item(id)).toMatchObject({ estado: 'aguardando', tentativas: 1 });
+    expect(Number((await item(id)).custo_usd)).toBeCloseTo(0.01);
+
+    await sql`UPDATE fila_analise SET estado = 'analisando', tentativas = 2 WHERE id = ${id}`;
+    expect(await fila.recuperar()).toBe(1);
+    expect(await item(id)).toMatchObject({ estado: 'falhou', motivo: 'o app reiniciou no meio da análise' });
+    expect(Number((await item(id)).custo_usd)).toBeCloseTo(0.02);
+    expect(await fila.recuperar()).toBe(0);
+  });
+});
+
+describe('ajustes da fila', () => {
+  const atual = { ligada: false, intervaloMin: 15, tetoUsdDia: 1, motivoParada: '' };
+
+  it('prende intervalo (5 a 1440) e teto (0,01 a 20); vazio ou ilegível mantém; só "1" liga', () => {
+    expect(prenderFila({ fila_ligada: '1', fila_intervalo_min: '3', fila_teto_usd_dia: '50' }, atual)).toEqual({ ligada: true, intervaloMin: 5, tetoUsdDia: 20 });
+    expect(prenderFila({ fila_intervalo_min: '2000', fila_teto_usd_dia: '0' }, atual)).toEqual({ ligada: false, intervaloMin: 1440, tetoUsdDia: 0.01 });
+    expect(prenderFila({ fila_ligada: 'on', fila_intervalo_min: '', fila_teto_usd_dia: 'muito' }, atual)).toEqual({ ligada: false, intervaloMin: 15, tetoUsdDia: 1 });
+    expect(prenderFila({ fila_intervalo_min: '30.4', fila_teto_usd_dia: '0,5' }, atual)).toEqual({ ligada: false, intervaloMin: 30, tetoUsdDia: 0.5 });
+  });
+
+  it('a página grava a seção da fila; sem a seção no formulário, a fila não muda', async () => {
+    const t = await appDeTeste(sql);
+    await repo.gravarTexto(sql, 'fila_motivo_parada', 'sem saldo na DeepSeek');
+    const p = await (await t.app.request('/ajustes', t.comSessao())).text();
+    expect(p).toContain('Fila de análise');
+    expect(p).toContain('name="fila_intervalo_min"');
+    expect(p).toContain('sem saldo na DeepSeek');
+
+    const f = new URLSearchParams({ contexto_dono: '', max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2', fila_form: '1', fila_ligada: '1', fila_intervalo_min: '4', fila_teto_usd_dia: '2,5' });
+    const r = await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: f }));
+    expect(r.status).toBe(303);
+    expect(await lerAjustesFila(sql)).toEqual({ ligada: true, intervaloMin: 5, tetoUsdDia: 2.5, motivoParada: '' });
+
+    const semSecao = new URLSearchParams({ contexto_dono: '', max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2' });
+    await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: semSecao }));
+    expect((await lerAjustesFila(sql)).ligada).toBe(true);
+
+    // Caixa desmarcada desliga.
+    const desliga = new URLSearchParams({ contexto_dono: '', max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2', fila_form: '1', fila_intervalo_min: '5', fila_teto_usd_dia: '2.5' });
+    await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: desliga }));
+    expect((await lerAjustesFila(sql)).ligada).toBe(false);
+  });
+
+  it('a API de ajustes não liga a fila (só a página, com sessão)', async () => {
+    const t = await appDeTeste(sql);
+    const r = await t.app.request('/api/ajustes', t.comOperador({ method: 'PUT', body: JSON.stringify({ fila_ligada: 1 }) }));
+    expect(r.status).toBe(400);
+  });
+});
+
+describe('GET /api/fila', () => {
+  it('401 sem sessão nem token', async () => {
+    const t = await appDeTeste(sql);
+    expect((await t.app.request('/api/fila')).status).toBe(401);
+  });
+
+  it('200 com o contrato, por sessão ou token de operador', async () => {
+    const t = await appDeTeste(sql);
+    await ligar(15, 1);
+    const feito = await enfileirar('Feita');
+    await sql`UPDATE fila_analise SET estado = 'ok', iniciada_em = now() - interval '20 minutes', concluida_em = now(), nota_media = 6.3, custo_usd = 0.021,
+      resultado = ${sql.json({ texto: 'texto do curador' })} WHERE id = ${feito}`;
+    const caiu = await enfileirar('Caiu');
+    await sql`UPDATE fila_analise SET estado = 'falhou', iniciada_em = now() - interval '19 minutes', concluida_em = now() + interval '1 second', motivo = 'sem saldo na DeepSeek', custo_usd = 0 WHERE id = ${caiu}`;
+    const atual = await enfileirar('Atual');
+    await sql`UPDATE fila_analise SET estado = 'analisando', iniciada_em = now() - interval '1 minute' WHERE id = ${atual}`;
+    for (let i = 0; i < 12; i++) await enfileirar(`Espera ${i}`);
+
+    const r = await t.app.request('/api/fila', t.comSessao());
+    expect(r.status).toBe(200);
+    const c = await r.json();
+    expect(Object.keys(c).sort()).toEqual(['aguardando', 'atual', 'gastoHojeUsd', 'intervaloMin', 'ligada', 'motivoParada', 'proximaEm', 'recentes', 'tetoUsdDia']);
+    expect(c).toMatchObject({ ligada: true, intervaloMin: 15, tetoUsdDia: 1, motivoParada: null });
+    expect(c.gastoHojeUsd).toBeCloseTo(0.021);
+    expect(new Date(c.proximaEm).getTime()).toBeGreaterThan(Date.now());
+    expect(c.atual).toEqual({ id: atual, titulo: 'Atual', salaId: null, iniciadaEm: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/) });
+    expect(c.aguardando.total).toBe(12);
+    expect(c.aguardando.itens).toHaveLength(10);
+    expect(c.aguardando.itens[0]).toEqual({ id: atual + 1, titulo: 'Espera 0' });
+    expect(c.recentes).toEqual([
+      { id: caiu, titulo: 'Caiu', estado: 'falhou', salaId: null, notaMedia: null, resumo: 'sem saldo na DeepSeek', concluidaEm: expect.any(String) },
+      { id: feito, titulo: 'Feita', estado: 'ok', salaId: null, notaMedia: 6.3, resumo: 'texto do curador', concluidaEm: expect.any(String) },
+    ]);
+    expect((await t.app.request('/api/fila', t.comOperador())).status).toBe(200);
+  });
+});
