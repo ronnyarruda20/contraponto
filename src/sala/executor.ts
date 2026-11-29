@@ -68,7 +68,7 @@ export function criarExecutor(dep: { sql: Sql; cliente: { chamar(p: Pedido): Pro
     try {
       const r = await cliente.chamar({
         modelo: m.modelo,
-        mensagens: montarPrompt(m, s.assuntos, fio, sufixo, s.membros.map((x) => x.nome)),
+        mensagens: montarPrompt(m, s.assuntos, fio, sufixo, s.membros.map((x) => x.nome), (await repo.lerTexto(sql, 'contexto_dono')) || null),
         raciocinio: m.raciocinio,
         temperatura: m.temperatura,
         // Com raciocínio, o pensamento entra no max_tokens: folga de 8x (só se paga o que for usado).
