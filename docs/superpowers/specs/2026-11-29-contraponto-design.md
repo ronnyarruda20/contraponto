@@ -299,5 +299,71 @@ Escolhida entre três direções (Partitura, Palco, Editorial), cada uma desenha
   `apoia` (`#3EE68B`) e `contradiz` (`#FF4D6D`) com brilho, `aprofunda` sólida suave, `responde` tracejada.
 - **Ação principal:** botão em gradiente rosa→laranja (`#FF6FA8` → `#FFB547`) com texto escuro.
 
-## 10. Decisões em aberto
+## 10. Fase 1 — rodada diária sobre itens externos e acervo vivo (decidida em 29/11)
+
+A primeira fase não é a sala manual: é uma **rodada automática por dia** sobre itens que um coletor externo
+manda, alimentando um **acervo de ideias que evolui de um dia para o outro**. A sala manual (§3) continua
+existindo e é o motor da rodada.
+
+### 10.1 Entrada de itens externos
+
+- `POST /api/entrada/itens` com `Authorization: Bearer <ENTRADA_TOKEN>` (variável de ambiente; comparação em
+  tempo constante). Corpo: `{"origem": "<nome>", "itens": [{"id_origem", "fonte", "tema", "titulo", "link",
+  "resumo", "publicado_em"}]}`, até 2.000 itens por chamada.
+- Tabela `item_externo` (id, origem, id_origem, fonte, tema, titulo, link, resumo, publicado_em, recebido_em),
+  única por `(origem, id_origem)`: reenviar o mesmo item não duplica. Resposta: `{recebidos, novos}`.
+- Texto de item é dado de terceiros: entra nos prompts sempre delimitado (§3.4). Link só é mostrado como link se
+  começar com `https://` ou `http://`.
+
+### 10.2 Rodada agendada
+
+- `POST /api/rodadas/diaria` (mesmo token). Quem agenda é o sistema de fora (o app não tem relógio próprio).
+  Uma rodada por dia no máximo: uma segunda chamada no mesmo dia (fuso `America/Sao_Paulo`) devolve a rodada
+  existente. Tabela `rodada` (id, dia, sala_id, estado, itens_triados, custo_usd, relatorio, criada_em).
+- **Triagem:** uma chamada `flash` sem raciocínio recebe os itens chegados desde a última rodada (título, fonte,
+  tema; até 400, os mais recentes) e o contexto do dono, e devolve JSON `{"escolhidos":[{"id","motivo"}]}` com
+  **até 12** (`ajuste.max_itens_rodada`). Validado: id que não veio na lista é descartado. Zero itens → rodada
+  sem sala, relatório "nada novo".
+- **Sala do dia:** sala comum (§3.3), modo rodízio, **2 rodadas** (`ajuste.rodadas_diaria`), membros do modelo
+  de sala **"Rodada diária"** (editável): *Caçador de oportunidade* (acha o dinheiro no sinal), *Cético de mercado*
+  (quem paga? já existe?), *Pragmático de execução* (quanto custa, quanto demora, qual o teste com gente real).
+  Assuntos: os itens escolhidos (um assunto com a lista, cada item com fonte, título, resumo e motivo da triagem)
+  + as **ideias abertas do acervo** (estado ≠ morta, as 20 mais recentes ou fortes).
+- **Curador:** ao fim da sala, uma chamada `v4-pro` com raciocínio lê o fio, os itens e o acervo aberto e devolve
+  JSON `{"operacoes":[...]}` com **criar**, **reforcar**, **contestar**, **fundir** e **mudar_estado**, cada uma
+  com `motivo` e os `itens` que a sustentam. Validado: ideia inexistente, estado inválido ou fusão de uma ideia
+  nela mesma são descartados e registrados; JSON inválido → acervo intacto e a rodada marcada "curador falhou".
+- **Relatório da manhã:** texto curto (gerado pelo próprio curador no mesmo JSON, campo `relatorio`) + contagens:
+  ideias que nasceram, ganharam força, foram contestadas e morreram, e as 3 do dia. Fica na página inicial e em
+  `GET /api/rodadas/ultima` (mesmo token), para o sistema de fora repassar onde quiser.
+
+### 10.3 Acervo vivo
+
+- `ideia` (id, titulo, descricao, teste, estado, forca, criada_em, atualizada_em). Estados: `nova` → `em_teste`
+  → `forte`, ou `morta` (a qualquer momento, com motivo). `forca` = reforços − contestações (para tamanho do nó).
+- `ideia_evento` (id, ideia_id, tipo, motivo, rodada_id ou nulo, autor `curador`/`dono`, criada_em) — o histórico.
+  Tipos: `nasceu`, `reforcada`, `contestada`, `fundida_em`, `recebeu_fusao`, `mudou_estado`, `resultado_teste`.
+- `ideia_item` (ideia_id, item_externo_id, evento_id) — os itens que sustentam cada ideia.
+- `ideia_relacao` (de, para, tipo `apoia`/`contradiz`/`fundida`) — as arestas do grafo.
+- **Teste de uma semana:** toda ideia tem o campo `teste` (o curador preenche ao criar; termina em gente real,
+  nunca em código). Na tela, **"registrar resultado do teste"**: o dono escreve o que aconteceu ("conversei com 5,
+  2 pagariam") e escolhe o efeito (reforça, contesta, mata). Vira evento `resultado_teste` com autor `dono`, e
+  a próxima rodada lê esses resultados como evidência mais forte que qualquer item.
+- **Tela do acervo:** o grafo no visual Palco (§9, tela B2): nós = ideias na cor do estado, tamanho pela força;
+  arestas apoia/contradiz/fundida; clicar abre o histórico, os itens com link e o teste. Filtro por estado.
+
+### 10.4 Contexto do dono
+
+Texto livre editável na tela de ajustes (`ajuste.contexto_dono`), guardado no banco e **nunca no código**: quem
+é o dono, o que ele já tem, frentes em andamento e regras (o que não sugerir, o que não escrever). Entra no
+prompt da triagem, dos membros da rodada e do curador, sempre como contexto (não delimitado como dado).
+
+### 10.5 Custo esperado e ordem
+
+Por dia: 1 triagem + 6 falas + 1 curador — centavos de dólar, mostrado por rodada. Ordem da fase 1:
+núcleo (Plano 1) → entrada + rodada + triagem + curador + acervo (Plano 2) → tela do acervo e resultado de teste
+(Plano 3) → deploy (Plano 4). Vitrine, modos de turno extra, biblioteca de personalidades e o resto da §7
+ficam para depois.
+
+## 11. Decisões em aberto
 - Nomes exatos dos modelos da DeepSeek e preços vigentes: ler na conta antes do passo 2.

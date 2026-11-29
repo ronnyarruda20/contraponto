@@ -2514,10 +2514,10 @@ Registrar o resultado (números) em `docs/00-estado.md` (privado).
 
 ## Planos seguintes (um por vez, cada um com software funcionando)
 
-2. **Modos de turno:** moderador (JSON validado, queda para rodízio) e "todos de uma vez" (paralelo respeitando `max_paralelo`).
-3. **Biblioteca:** personalidades (as 8 prontas, temperatura, comprimento, sortear), membros salvos, modelos de sala (Compradores, Revisão de código, Debate de decisão, Banca de entrevista).
-4. **Fecho da sala:** síntese, placar com gráfico de concordância, exportação em Markdown.
-5. **Grafo de ideias (v1):** cartógrafo, tabelas `ideia`/`relacao`, mapa ao vivo com Cytoscape.js (tela B2).
-6. **Gasto:** página de gasto (hoje/semana/mês, por sala e modelo), saldo da conta pela API, tela de ajustes (preços, `max_paralelo`, limites).
-7. **Vitrine pública:** publicar na vitrine com revisão, replay das falas e do mapa, sem chamada à DeepSeek.
-8. **Produção:** Dockerfile, compose com tetos de CPU/memória, `.env` de produção, README de case com telas — deploy pelo dono.
+**Fase 1 (spec §10):**
+
+2. **Rodada diária e acervo:** entrada de itens externos com token, rodada agendada, triagem, sala do dia, curador, tabelas do acervo, contexto do dono, relatório.
+3. **Tela do acervo:** grafo no visual Palco (Cytoscape.js), histórico da ideia, registrar resultado do teste, relatório na página inicial.
+4. **Produção:** Dockerfile, compose com tetos de CPU/memória, `.env` de produção — deploy pelo dono.
+
+**Depois da fase 1:** modos de turno (moderador, todos de uma vez) · biblioteca (personalidades, membros, modelos de sala) · síntese/placar/exportação · grafo por sala (cartógrafo) · página de gasto e saldo · vitrine pública · README de case.
