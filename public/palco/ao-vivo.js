@@ -2,7 +2,7 @@
 // sozinha as salas gravadas, em laço, sem chamar a IA. Tudo por textContent.
 import { revelar } from '/palco/efeitos.js';
 import { criarPalco } from '/palco/motor.js';
-import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
+import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, filaTemConteudo, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
 import { calor, citados } from '/palco/texto.js';
 import { criarVoz } from '/palco/voz.js';
 
@@ -288,9 +288,9 @@ async function lerFila() {
 
 function desenharFila() {
   const painel = $('#fila');
-  painel.hidden = !fila;
+  painel.hidden = !filaTemConteudo(fila);
   desenharEspera();
-  if (!fila) return;
+  if (painel.hidden) return;
   const e = estadoDaFila(fila);
   const blocos = [el('h2', null, 'Fila de análise'), el('p', 'fila-estado mono' + (e.alerta ? ' alerta' : ''), e.texto)];
   blocos.push(el('p', 'mono mudo', `${dinheiroCurto(fila.gastoHojeUsd)} de ${dinheiroCurto(fila.tetoUsdDia)} hoje · uma a cada ${fila.intervaloMin} min`));

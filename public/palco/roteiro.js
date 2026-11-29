@@ -54,6 +54,10 @@ export function estadoDaFila(f, agora = Date.now()) {
   return { texto: falta ? 'próxima análise em ' + falta : 'pronta para a próxima', alerta: false };
 }
 
+// A fila tem algo para mostrar no painel? Desligada (ou parada) e sem nada na espera nem no histórico, não:
+// o estado dela cabe na faixa do pé e o palco fica com a largura toda.
+export const filaTemConteudo = (f) => !!f && !!(f.atual || f.proximaEm || f.aguardando?.total || f.recentes?.length);
+
 export const dinheiroCurto = (v) => 'US$ ' + Number(v || 0).toFixed(3).replace('.', ',');
 export const notaCurta = (v) => (v == null ? null : Number(v).toFixed(1).replace('.', ','));
 

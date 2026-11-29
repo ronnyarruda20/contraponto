@@ -105,6 +105,8 @@
   background: radial-gradient(circle, color-mix(in srgb, var(--cor) 70%, #fff) 0, color-mix(in srgb, var(--cor) 45%, #02040A) 26%, #02040A 68%);
   box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--cor) 75%, transparent), 0 0 18px color-mix(in srgb, var(--cor) 30%, transparent); }
 :root[data-tema="plasma"] .orbe-luz { display: none; }
+/* o nome sob o assento fica na frente dos anéis de quem pensa, com contorno escuro para se ler */
+:root[data-tema="plasma"] .orbe-nome { color: var(--texto); text-shadow: 0 0 6px #01030A, 0 0 3px #01030A, 0 0 1px #01030A; }
 /* quem fala e quem pensa: o corpo some e fica o plasma, com a inicial por cima */
 :root[data-tema="plasma"] .orbe:is(.falando, .pensando) .orbe-corpo { background: none; box-shadow: none; overflow: visible; }
 :root[data-tema="plasma"] .orbe.falando::before, :root[data-tema="plasma"] .orbe.falando::after, :root[data-tema="plasma"] .orbe.pensando::after { display: none; }

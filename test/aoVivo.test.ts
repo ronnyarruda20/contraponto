@@ -3,7 +3,7 @@ import type { Sql } from '../src/db/conexao.js';
 import { appDeTeste } from './ajuda/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
 // @ts-expect-error módulo de navegador, sem tipos
-import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, falasDeReprise, filaDeReprise, frases, MAX_TELAS, notaCurta, ordenarVozes, salasAoVivo, tempoDeLeitura, vozDoMembro } from '../public/palco/roteiro.js';
+import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, filaTemConteudo, falasDeReprise, filaDeReprise, frases, MAX_TELAS, notaCurta, ordenarVozes, salasAoVivo, tempoDeLeitura, vozDoMembro } from '../public/palco/roteiro.js';
 
 const sala = (id: number, estado: string, falas: number, criadaEm: string) => ({ id, estado, falas, criadaEm });
 
@@ -69,6 +69,16 @@ describe('fila de análise na tela', () => {
     expect(estadoDaFila({ ...base, motivoParada: 'fila vazia' }, agora)).toEqual({ texto: 'fila vazia', alerta: false });
     expect(estadoDaFila({ ...base, proximaEm: '2026-11-30T12:13:00Z' }, agora)).toEqual({ texto: 'próxima análise em 13:00', alerta: false });
     expect(estadoDaFila(base, agora)).toEqual({ texto: 'pronta para a próxima', alerta: false });
+  });
+
+  it('painel só aparece quando a fila tem o que mostrar', () => {
+    expect(filaTemConteudo(null)).toBe(false);
+    expect(filaTemConteudo({ ...base, ligada: false, motivoParada: 'desligada' })).toBe(false);
+    expect(filaTemConteudo({ ...base, motivoParada: 'fila vazia' })).toBe(false);
+    expect(filaTemConteudo({ ...base, proximaEm: '2026-11-30T12:13:00Z' })).toBe(true);
+    expect(filaTemConteudo({ ...base, atual: { id: 1, titulo: 't', salaId: 4 } })).toBe(true);
+    expect(filaTemConteudo({ ...base, motivoParada: 'desligada', aguardando: { total: 3, itens: [] } })).toBe(true);
+    expect(filaTemConteudo({ ...base, motivoParada: 'fila vazia', recentes: [{ id: 1 }] })).toBe(true);
   });
 
   it('dinheiro com três casas e nota com vírgula', () => {
