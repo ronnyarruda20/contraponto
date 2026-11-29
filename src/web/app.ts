@@ -21,6 +21,7 @@ import { criarAuth } from './auth.js';
 import { montarMarkdown } from './exportar.js';
 import { MEMBROS_PADRAO, paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
 import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
+import { paginaAoVivo } from './paginaAoVivo.js';
 import { paginaMonitor } from './paginaMonitor.js';
 import { exigirToken } from './token.js';
 import { validarSala } from './validarSala.js';
@@ -125,6 +126,7 @@ export function criarApp(dep: {
   app.get('/acervo', (c) => c.html(paginaAcervo()));
   app.get('/api/acervo', async (c) => c.json(await grafoAcervo(sql)));
   app.get('/monitor', (c) => c.html(paginaMonitor()));
+  app.get('/ao-vivo', (c) => c.html(paginaAoVivo()));
   app.get('/api/monitor', async (c) => c.json(await lerMonitor(sql)));
   app.get('/api/ideias/:id', async (c) => {
     const texto = c.req.param('id');

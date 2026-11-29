@@ -4,7 +4,8 @@
 /* A cena é mais larga que o resto da página: 50 vozes precisam de espaço. */
 .cena { position: relative; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; justify-items: center; --largura-palco: min(1180px, 96vw); }
 
-.palco-modelos { justify-self: end; display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--vidro); }
+.palco-controles { justify-self: end; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.palco-modelos { display: flex; gap: 4px; padding: 3px; border-radius: 999px; background: var(--vidro); }
 .palco-modelos button { border: 0; border-radius: 999px; padding: 5px 12px; font: 500 12px var(--sans); color: var(--mudo); background: transparent; cursor: pointer; }
 .palco-modelos button:hover { color: var(--texto); }
 .palco-modelos button[aria-pressed="true"] { color: var(--texto); background: var(--vidro-forte); }
@@ -78,7 +79,8 @@
 .cena[data-disposicao="mesa"] > .fala-atual p.texto { font-size: 17px; }
 .cena[data-disposicao="mesa"] .palco-legenda span, .cena[data-disposicao="constelacao"] .palco-legenda span { display: none; }
 
-/* fala que nasce */
+/* fala que nasce (o texto era 22 px no palco.css; o Ronny pediu um pouco menor) */
+.fala-atual p.texto { font-size: 19px; line-height: 1.5; }
 .fala-atual .pal { opacity: .12; transition: opacity .25s; }
 .fala-atual .pal.dita { opacity: 1; }
 .fala-atual .pal.chegando { color: var(--cor); }
@@ -108,7 +110,7 @@
 @keyframes ondula { from { transform: scaleY(1); } to { transform: scaleY(3); } }
 
 @media (max-width: 700px) {
-  .palco-modelos { justify-self: center; }
+  .palco-controles { justify-self: center; justify-content: center; }
   .cena[data-disposicao="mesa"] > .fala-atual { width: 64%; padding: 12px 14px; }
   .cena[data-disposicao="mesa"] > .fala-atual p.texto { font-size: 14px; }
 }

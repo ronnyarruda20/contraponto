@@ -1,6 +1,7 @@
 // Motor do palco: cria um orbe por membro, guarda quem pensa e quem fala e aplica a posição que a
 // disposição devolve. Não sabe geometria (isso é do disposicoes.js) nem lê texto de fala.
 import { DISPOSICOES } from '/palco/disposicoes.js';
+import { criarPlasma } from '/palco/plasma.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const BASE = 100; // o orbe é desenhado numa caixa de 100 px e escalado por transform
@@ -49,6 +50,14 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
   palco.dataset.vozes = n <= 8 ? 'poucas' : 'muitas';
 
   let nome = 'anfiteatro', falante = null, pensa = null;
+  // Visual Plasma: dois orbes de energia, um para quem fala e um para quem pensa, que mudam de dono.
+  const plasmaFala = criarPlasma({ intensidade: 1, reduzido }), plasmaPensa = criarPlasma({ intensidade: 0.45, reduzido });
+  const vestir = (plasma, id) => {
+    const o = id == null ? null : orbes.get(id);
+    if (!o) { plasma.el.remove(); return; }
+    plasma.cor(o.m.cor);
+    if (plasma.el.parentNode !== o.el) o.el.prepend(plasma.el);
+  };
   const pos = new Map();
   const prender = (v, min, max) => Math.max(min, Math.min(max, v));
   const colocar = (el, o) => {
@@ -124,6 +133,8 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
       o.el.classList.toggle('pensando', id === pensa);
       o.el.classList.toggle('falando', id === falante);
     }
+    vestir(plasmaFala, falante);
+    vestir(plasmaPensa, pensa === falante ? null : pensa);
   }
   const soltarCitados = () => { for (const o of orbes.values()) o.el.classList.remove('citado'); };
   const limparFios = () => camadaFios.replaceChildren();
@@ -174,7 +185,7 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
     // Quem acabou de falar segue no palco enquanto o próximo pensa: só sai quando chega a fala seguinte.
     pensando(id) { pensa = id; if (falante === id) falante = null; classes(); aplicar(); },
     falando(id) { pensa = null; falante = orbes.has(id) ? id : null; soltarCitados(); classes(); aplicar(); },
-    repouso() { pensa = null; falante = null; soltarCitados(); classes(); aplicar(); },
+    repouso() { pensa = null; falante = null; soltarCitados(); limparFios(); classes(); aplicar(); },
     citar(ids) {
       if (falante == null) return;
       for (const id of new Set(ids)) {

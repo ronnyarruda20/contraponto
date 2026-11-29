@@ -4,7 +4,7 @@ import { html, type Html } from './html.js';
 import { dinheiro, layout, topo } from './layout.js';
 import { cartaoRodadas } from './relatorio.js';
 
-const CORES = ['#FFB547', '#3EE6C4', '#FF6FA8', '#7FB2FF', '#C9F06B', '#FF9B5C'];
+export const CORES = ['#FFB547', '#3EE6C4', '#FF6FA8', '#7FB2FF', '#C9F06B', '#FF9B5C'];
 export const corDaVoz = (ordem: number) => CORES[ordem % CORES.length];
 
 export function paginaEntrar(erro: boolean): string {
@@ -95,10 +95,18 @@ export function paginaSala(s: SalaCompleta): string {
   <p class="mono mudo centro-texto" id="estado">${s.estado}</p>
   <h1 class="titulo-sala">${s.titulo}</h1>
   <div class="cena" id="cena">
+    <div class="palco-controles">
+    <div class="palco-modelos" id="temas" role="group" aria-label="Visual">
+      <button type="button" data-tema-opcao="palco" aria-pressed="true">Palco</button>
+      <button type="button" data-tema-opcao="vidro" aria-pressed="false">Vidro</button>
+      <button type="button" data-tema-opcao="comando" aria-pressed="false">Comando</button>
+      <button type="button" data-tema-opcao="plasma" aria-pressed="false">Plasma</button>
+    </div>
     <div class="palco-modelos" id="modelos" role="group" aria-label="Disposição do palco">
       <button type="button" data-disposicao="anfiteatro" aria-pressed="true">Anfiteatro</button>
       <button type="button" data-disposicao="constelacao" aria-pressed="false">Constelação</button>
       <button type="button" data-disposicao="mesa" aria-pressed="false">Mesa redonda</button>
+    </div>
     </div>
     <div class="palco" id="palco" aria-label="Vozes da sala"><svg class="palco-fios" id="fios" aria-hidden="true"></svg></div>
     <article class="vidro fala-atual" id="atual"><p class="mudo">Aperte "Começar" para a sala conversar.</p></article>
@@ -117,5 +125,5 @@ export function paginaSala(s: SalaCompleta): string {
     <button class="botao">Enviar</button>
   </form>
 </main>
-<script id="membros" type="application/json">${JSON.stringify(membros)}</script>`, html`<script type="module" src="/sala.js"></script>`);
+<script id="membros" type="application/json">${JSON.stringify(membros)}</script>`, html`<script type="module" src="/palco/tema.js"></script><script type="module" src="/sala.js"></script>`);
 }
