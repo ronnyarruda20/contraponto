@@ -147,3 +147,6 @@ legend { font-weight: 500; margin-bottom: 6px; }
 @media (max-width: 900px) { .monitor { padding: 0 16px 40px; } .monitor-valor { font-size: 22px; } }
 .monitor-bloco[hidden] { display: none; }
 #monitor-sem-contato:empty { min-height: 0; margin: 0; padding: 0; }
+.monitor-fios a { text-decoration: underline; text-underline-offset: 3px; }
+.monitor-fios a:focus-visible { outline: 2px solid #FFB547; outline-offset: 3px; border-radius: 2px; }
+@media (max-width: 520px) { .topo { flex-wrap: wrap; gap: 12px; padding: 16px 20px; } .navegacao { flex-wrap: wrap; } }

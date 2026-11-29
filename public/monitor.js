@@ -84,7 +84,7 @@ function desenharRodada(m) {
         a.href = '/salas/' + Number(f.salaId);
         li.append(a);
       } else li.append(el('span', null, f.titulo));
-      li.append(el('span', 'mono mudo', ' · ' + f.estado));
+      li.append(el('span', f.estado === 'falhou' ? 'mono monitor-erro' : 'mono mudo', ' · ' + f.estado));
       lista.append(li);
     }
     caixa.append(lista);
