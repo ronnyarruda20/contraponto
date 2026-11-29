@@ -4,7 +4,7 @@ import { html, type Html } from './html.js';
 import { dinheiro, layout, topo } from './layout.js';
 import { cartaoRodadas } from './relatorio.js';
 
-const CORES = ['#FFB547', '#3EE6C4', '#FF6FA8', '#7FB2FF', '#C9F06B', '#FF9B5C'];
+export const CORES = ['#FFB547', '#3EE6C4', '#FF6FA8', '#7FB2FF', '#C9F06B', '#FF9B5C'];
 export const corDaVoz = (ordem: number) => CORES[ordem % CORES.length];
 
 export function paginaEntrar(erro: boolean): string {

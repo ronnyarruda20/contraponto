@@ -174,7 +174,7 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
     // Quem acabou de falar segue no palco enquanto o próximo pensa: só sai quando chega a fala seguinte.
     pensando(id) { pensa = id; if (falante === id) falante = null; classes(); aplicar(); },
     falando(id) { pensa = null; falante = orbes.has(id) ? id : null; soltarCitados(); classes(); aplicar(); },
-    repouso() { pensa = null; falante = null; soltarCitados(); classes(); aplicar(); },
+    repouso() { pensa = null; falante = null; soltarCitados(); limparFios(); classes(); aplicar(); },
     citar(ids) {
       if (falante == null) return;
       for (const id of new Set(ids)) {
