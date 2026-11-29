@@ -9,6 +9,29 @@ só em `127.0.0.1`, atrás de um proxy reverso com HTTPS.
 | `app` | 0,5 CPU · 384 MB | `interna` (banco) e `saida` (DeepSeek e proxy) |
 | `db` (Postgres 17) | 0,25 CPU · 256 MB | só `interna` |
 
+## Primeiro deploy: a ordem em que se aperta
+
+**Dono** = só o dono faz (conta, DNS, segredos). **Claude** = um agente pode fazer, **se** o dono der acesso
+ao servidor e autorizar naquela conversa. ⛔ Segredo nenhum passa pelo chat: o dono gera e cola no servidor.
+
+| # | Quem | O quê |
+|---|---|---|
+| 1 | Dono | Escolher o servidor e o subdomínio. Conferir folga: `free -m` (640 MB livres além do que já roda), `nproc`, Docker com Compose v2 (`docker compose version`). |
+| 2 | Dono | Criar o registro DNS `A` do subdomínio apontando para o servidor. |
+| 3 | Dono | No computador, no repo: `npm run senha` → guarda a linha `SENHA_HASH_B64=...`. |
+| 4 | Dono ou Claude | No servidor: `git clone` do repo, `cd contraponto`, `mkdir backups`, `cp .env.producao.exemplo .env`. Escolher `PORTA_PUBLICA` livre (`ss -ltn`). |
+| 5 | Dono | Preencher o `.env` no servidor: `POSTGRES_PASSWORD`, `SEGREDO_SESSAO` e `ENTRADA_TOKEN` gerados ali (`openssl rand -hex 32`), `DEEPSEEK_API_KEY` e o `SENHA_HASH_B64` do passo 3. Guardar o `ENTRADA_TOKEN` para o passo 12. |
+| 6 | Dono ou Claude | `docker compose up -d --build`, esperar os dois `healthy` em `docker compose ps`, `curl -s 127.0.0.1:<PORTA_PUBLICA>/saude` → `{"ok":true}`. |
+| 7 | Dono ou Claude | Preços dos dois modelos (seção "Subir", passo 4), lidos na página oficial de preços da DeepSeek. |
+| 8 | Dono ou Claude | Proxy reverso com o bloco do Caddy (seção "Subir", passo 5), trocando `3000` pela `PORTA_PUBLICA`, e recarregar o Caddy. |
+| 9 | Dono | Fumaça pela internet: `https://<subdominio>/saude`; entrar no navegador; cookie `sessao` com `HttpOnly`, `Secure`, `SameSite=Lax`; seis senhas erradas → a sexta dá `429`. |
+| 10 | Dono | **Ajustes**: colar o contexto do dono. |
+| 11 | Dono ou Claude | Backup diário no `crontab` e um teste de restauração (seção "Backup"). |
+| 12 | Dono | No sistema de fora, guardar o `ENTRADA_TOKEN` como credencial (no n8n: *Header Auth*, `Authorization: Bearer <token>`). |
+| 13 | Dono ou Claude | Montar o workflow diário seguindo [agendamento.md](agendamento.md): 06:00 de São Paulo, itens em lotes de até 2.000, disparo, espera de 60 s até o fim (até 45 min), relatório entregue ao dono como texto puro, aviso em caso de erro. |
+| 14 | Dono | Primeira rodada à mão pelo workflow: rodada `pronta`, relatório na página inicial, custo conferido contra a queda do saldo na DeepSeek. Rodar de novo no mesmo dia: `nova: false` e nenhum custo novo. |
+| 15 | Dono | Deixar rodar sozinho no dia seguinte e conferir a mensagem antes das 07:00. Anotar servidor, domínio, porta, horário e custos em `docs/00-estado.md` (fora do git). |
+
 ## Subir
 
 1. No servidor (Docker com Compose v2): `git clone` do repo e `cd contraponto`.
