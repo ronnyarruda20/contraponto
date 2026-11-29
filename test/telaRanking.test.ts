@@ -133,4 +133,12 @@ describe('ranking: páginas', () => {
     expect(acervo).toContain("fetch('/api/ranking/refazer', { method: 'POST' })");
     expect(acervo).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   });
+
+  it('o histórico da ideia sabe ler a revisão feita pela fila', async () => {
+    const acervo = await (await t.app.request('/acervo.js')).text();
+    expect(acervo).toContain("revisao: 'revisão do ponto fraco'");
+    expect(acervo).toContain("fila: 'fila'");
+    // autor desconhecido aparece como veio, em vez de virar "curador"
+    expect(acervo).toContain('AUTORES[e.autor] ?? e.autor');
+  });
 });

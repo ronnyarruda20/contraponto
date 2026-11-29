@@ -46,10 +46,11 @@ export function contagem(iso, agora = Date.now()) {
 }
 
 // Uma linha sobre o estado da fila. alerta = parou por algo que pede atenção (teto ou falhas).
+// Fila vazia nunca é alerta, mesmo quando a explicação cita o teto (a reserva das revisões, por exemplo).
 export function estadoDaFila(f, agora = Date.now()) {
   if (!f) return null;
   if (f.atual) return { texto: 'analisando agora', alerta: false };
-  if (f.motivoParada) return { texto: f.motivoParada, alerta: /teto|falha/i.test(f.motivoParada) };
+  if (f.motivoParada) return { texto: f.motivoParada, alerta: !/^fila vazia/i.test(f.motivoParada) && /teto|falha/i.test(f.motivoParada) };
   const falta = f.proximaEm ? contagem(f.proximaEm, agora) : null;
   return { texto: falta ? 'próxima análise em ' + falta : 'pronta para a próxima', alerta: false };
 }
@@ -57,6 +58,17 @@ export function estadoDaFila(f, agora = Date.now()) {
 // A fila tem algo para mostrar no painel? Desligada (ou parada) e sem nada na espera nem no histórico, não:
 // o estado dela cabe na faixa do pé e o palco fica com a largura toda.
 export const filaTemConteudo = (f) => !!f && !!(f.atual || f.proximaEm || f.aguardando?.total || f.recentes?.length);
+
+// Item da fila que é revisão de uma ideia do acervo (e não ideia nova): "revisão · Quem paga".
+// Sem o campo `tipo` (servidor antigo) o item é tratado como ideia nova.
+export const ehRevisao = (item) => item?.tipo === 'revisao';
+export const rotuloDoItem = (item) => (ehRevisao(item) ? 'revisão' + (item.foco?.nome ? ' · ' + item.foco.nome : '') : null);
+
+// O que a tela diz enquanto espera a próxima da fila, sem sala no palco.
+export function esperaDaFila(proximo) {
+  if (!ehRevisao(proximo)) return { chamada: 'próxima análise em', titulo: proximo?.titulo || '', detalhe: '' };
+  return { chamada: 'próxima revisão em', titulo: proximo.titulo || '', detalhe: proximo.foco?.nome ? 'ponto fraco: ' + proximo.foco.nome : '' };
+}
 
 export const dinheiroCurto = (v) => 'US$ ' + Number(v || 0).toFixed(3).replace('.', ',');
 export const notaCurta = (v) => (v == null ? null : Number(v).toFixed(1).replace('.', ','));

@@ -5,7 +5,10 @@ const NOMES = { nova: 'nova', em_teste: 'em teste', forte: 'forte', morta: 'mort
 const EVENTOS = {
   nasceu: 'nasceu', reforcada: 'reforçada', contestada: 'contestada', fundida_em: 'fundida em outra',
   recebeu_fusao: 'recebeu uma fusão', mudou_estado: 'mudou de estado', resultado_teste: 'resultado do teste',
+  revisao: 'revisão do ponto fraco',
 };
+// Quem escreveu o evento: o curador (rodada e fila de ideias novas), o dono (resultado de teste) ou a fila (revisão).
+const AUTORES = { dono: 'você', curador: 'curador', fila: 'fila' };
 const RELACOES = { apoia: 'apoia', contradiz: 'contradiz', fundida: 'fundida' };
 const EFEITOS = [['reforca', 'reforça (+2)'], ['contesta', 'contesta (−2)'], ['mata', 'mata a ideia']];
 
@@ -174,7 +177,7 @@ async function abrir(id) {
   const eventos = el('ol', 'eventos');
   for (const e of i.eventos) {
     const li = el('li', e.autor === 'dono' ? 'do-dono' : null);
-    li.append(el('span', 'mono mudo', `${quando(e)} · ${e.autor === 'dono' ? 'você' : 'curador'} · ${EVENTOS[e.tipo] ?? e.tipo}`), el('p', null, e.motivo));
+    li.append(el('span', 'mono mudo', `${quando(e)} · ${AUTORES[e.autor] ?? e.autor} · ${EVENTOS[e.tipo] ?? e.tipo}`), el('p', null, e.motivo));
     eventos.append(li);
   }
   p.append(eventos);

@@ -2,7 +2,7 @@
 // sozinha as salas gravadas, em laço, sem chamar a IA. Tudo por textContent.
 import { revelar } from '/palco/efeitos.js';
 import { criarPalco } from '/palco/motor.js';
-import { colunas, contagem, dataCurta, dinheiroCurto, estadoDaFila, filaTemConteudo, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
+import { colunas, contagem, dataCurta, dinheiroCurto, ehRevisao, esperaDaFila, estadoDaFila, filaTemConteudo, rotuloDoItem, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
 import { calor, citados } from '/palco/texto.js';
 import { criarVoz } from '/palco/voz.js';
 import { estadoDoRanking, lerRanking, pontosTexto, primeiras, semAnterior, setaDe } from '/palco/ranking.js';
@@ -287,6 +287,12 @@ async function lerFila() {
   desenharFila();
 }
 
+// Marca de revisão junto do título de um item da fila. Ideia nova não leva marca.
+function marcaDoItem(item) {
+  const rotulo = rotuloDoItem(item);
+  return rotulo ? el('span', 'fila-tipo mono', rotulo) : null;
+}
+
 function desenharFila() {
   const painel = $('#fila');
   painel.hidden = !filaTemConteudo(fila);
@@ -298,7 +304,8 @@ function desenharFila() {
   blocos.push(el('p', 'mono mudo', `${dinheiroCurto(fila.gastoHojeUsd)} de ${dinheiroCurto(fila.tetoUsdDia)} hoje · uma a cada ${fila.intervaloMin} min`));
   if (fila.atual) {
     const b = el('div');
-    b.append(el('h3', null, 'agora'), el('p', 'fila-atual', fila.atual.titulo));
+    b.append(el('h3', null, ehRevisao(fila.atual) ? 'agora · revisão' : 'agora'), el('p', 'fila-atual', fila.atual.titulo));
+    if (fila.atual.foco?.nome) b.append(el('p', 'fila-tipo mono', 'ponto fraco: ' + fila.atual.foco.nome));
     blocos.push(b);
   } else if (fila.proximaEm && !fila.motivoParada) {
     const b = el('div');
@@ -310,7 +317,7 @@ function desenharFila() {
   const espera = fila.aguardando?.itens || [];
   if (espera.length) {
     const b = el('div'), ol = el('ol', 'fila-lista');
-    espera.forEach((i, k) => { const li = el('li'); li.append(el('span', 'mono ordem', String(k + 1).padStart(2, '0')), el('span', null, i.titulo)); ol.append(li); });
+    espera.forEach((i, k) => { const li = el('li'), marca = marcaDoItem(i); li.append(el('span', 'mono ordem', String(k + 1).padStart(2, '0')), el('span', null, i.titulo)); if (marca) li.append(marca); ol.append(li); });
     b.append(el('h3', null, `aguardando · ${fila.aguardando.total}`), ol);
     blocos.push(b);
   }
@@ -322,6 +329,8 @@ function desenharFila() {
       const falhou = r.estado === 'falhou', nota = notaCurta(r.notaMedia);
       li.append(el('span', 'mono fila-nota' + (falhou ? ' falhou' : ''), falhou ? 'falhou' : nota ? 'nota ' + nota : 'sem nota'));
       if (r.salaId != null) { const a = el('a', null, r.titulo); a.href = '/salas/' + Number(r.salaId); li.append(a); } else li.append(el('span', null, r.titulo));
+      const marca = marcaDoItem(r);
+      if (marca) li.append(marca);
       if (r.resumo) li.append(el('span', 'fila-resumo', r.resumo));
       ul.append(li);
     }
@@ -336,8 +345,8 @@ function desenharEspera() {
   if (!fila || mosaico.querySelector('.tela')) return;
   const vazio = $('#vazio');
   const falta = !fila.motivoParada && fila.proximaEm ? contagem(fila.proximaEm) : null;
-  const proxima = fila.aguardando?.itens?.[0]?.titulo;
-  if (falta) vazio.replaceChildren(el('span', null, 'próxima análise em'), el('strong', null, falta), el('span', null, proxima || ''));
+  const espera = esperaDaFila(fila.aguardando?.itens?.[0]);
+  if (falta) vazio.replaceChildren(el('span', null, espera.chamada), el('strong', null, falta), el('span', null, espera.titulo), el('span', 'mono', espera.detalhe));
   else vazio.replaceChildren(el('span', null, 'fila de análise: ' + estadoDaFila(fila).texto));
 }
 
