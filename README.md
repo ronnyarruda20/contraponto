@@ -23,6 +23,19 @@ Em cima da sala roda um **brainstorm diário automático**: um coletor de fora m
 propõem ideias de negócio às cegas, votam, debatem as cinco melhores ao mesmo tempo e um curador atualiza um
 **acervo de ideias** que evolui de um dia para o outro.
 
+<p align="center">
+  <img src="docs/assets/sala-50-vozes.png" alt="Sala ao vivo com 50 vozes na disposição constelação: quem fala vai para o centro e um fio liga a fala a quem foi citado" width="100%">
+</p>
+<p align="center"><sub>Sala ao vivo com 50 vozes, na disposição <i>constelação</i>. Quem fala vai para o centro, e um fio acende até o membro citado.</sub></p>
+
+<p align="center">
+  <img src="docs/assets/sintese-placar.png" alt="Cartão de síntese com acordos, divergências, veredito e o placar de notas de cada membro" width="100%">
+</p>
+<p align="center"><sub>No fim, a síntese (acordos, divergências, veredito) e o placar com a nota de cada membro.</sub></p>
+
+> As duas capturas vêm da demonstração local (`npx tsx dev/palco-demo.ts`), que roda o app de verdade contra uma
+> DeepSeek falsa: as falas são fixas e o custo aparece zerado. Nenhum dado real aparece nelas.
+
 > [!NOTE]
 > **Estado do projeto:** em produção, auto-hospedado, com deploy automático a cada push na `main`.
 > É uma ferramenta pessoal de um usuário só, não um produto. Este README separa **o que funciona hoje** do que
@@ -51,6 +64,8 @@ propõem ideias de negócio às cegas, votam, debatem as cinco melhores ao mesmo
 | Peça | O que faz |
 |---|---|
 | **Sala em rodízio** | várias IAs conversando no mesmo fio, ao vivo por SSE; você fala, chama alguém com `@Nome`, pausa, pula um membro ou encerra |
+| **Palco vivo** | três disposições da sala (anfiteatro, constelação e mesa redonda), de 3 a 50 vozes, com troca durante a conversa |
+| **Síntese, placar e exportação** | no fim da sala, acordos, divergências, veredito, nota de cada membro e a sala inteira em Markdown |
 | **Rodada diária (brainstorm)** | triagem dos itens do dia → propostas às cegas → voto → até 5 debates em paralelo → notas → curador |
 | **Acervo vivo** | grafo das ideias com estado, força, histórico e teste de uma semana; você registra o resultado do teste |
 | **Monitor do coletor** | saúde das fontes, itens recebidos e andamento da rodada, atualizado sozinho a cada 15 s |
@@ -69,7 +84,7 @@ propõem ideias de negócio às cegas, votam, debatem as cinco melhores ao mesmo
 | Tempo total | 1 min 39 s |
 | Custo total | cerca de US$ 0,04 |
 
-A suíte tem **259 testes** e nenhum deles gasta crédito: o cliente da DeepSeek é testado contra um servidor falso local.
+A suíte tem **329 testes** e nenhum deles gasta crédito: o cliente da DeepSeek é testado contra um servidor falso local.
 
 ---
 
