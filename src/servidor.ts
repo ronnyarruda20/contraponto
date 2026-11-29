@@ -6,6 +6,7 @@ import { lerAjustes, pausarRodando } from './db/repositorio.js';
 import { falharGerando } from './db/sintese.js';
 import { criarCliente } from './deepseek/cliente.js';
 import { criarFila } from './fila/fila.js';
+import { criarRanking } from './ranking/ranking.js';
 import { criarRodadas } from './rodada/rodada.js';
 import { criarExecutor } from './sala/executor.js';
 import { criarApp } from './web/app.js';
@@ -24,15 +25,21 @@ setInterval(async () => { maxParalelo = (await lerAjustes(sql).catch(() => ({ ma
 
 const cliente = criarCliente({ chave: cfg.deepseekApiKey, limite: () => maxParalelo, ...(cfg.deepseekUrl ? { url: cfg.deepseekUrl } : {}) });
 const executor = criarExecutor({ sql, cliente, modeloRelator: cfg.modelos[1] ?? cfg.modelos[0] });
+// Ranking do acervo: a rodada pronta e a fila que mudou o acervo pedem; o tick abaixo gera, um por vez.
+const ranking = criarRanking({ sql, cliente, modelos: { rapido: cfg.modelos[0] } });
+const rankingPreso = await ranking.recuperar();
+if (rankingPreso) console.log(`${rankingPreso} ranking(s) do acervo marcados como falhou (o app reiniciou)`);
 const rodadas = criarRodadas({
   sql, cliente, executor,
   modelos: { rapido: cfg.modelos[0], forte: cfg.modelos[1] ?? cfg.modelos[0] },
+  ranking,
 });
 const presas = await rodadas.recuperar();
 if (presas) console.log(`${presas} rodada(s) marcadas como falhou (o app reiniciou)`);
 const fila = criarFila({
   sql, cliente, executor,
   modelos: { rapido: cfg.modelos[0], forte: cfg.modelos[1] ?? cfg.modelos[0] },
+  ranking,
 });
 const filaPresa = await fila.recuperar();
 if (filaPresa) console.log(`${filaPresa} item(ns) da fila de análise estavam no meio (o app reiniciou)`);
@@ -54,10 +61,14 @@ function sair(sinal: string) {
     sql.end({ timeout: 2 }).finally(() => process.exit(0));
   });
 }
-// A fila decide a cada 30 s se começa uma análise (o intervalo de verdade é o do ajuste). `tick` nunca rejeita.
+// A cada 30 s, o ranking (se há pedido) e depois a fila decidem se começam (o intervalo da fila é o do ajuste).
+// Os dois `tick` nunca rejeitam.
 setInterval(() => {
   if (saindo) return;
-  void fila.tick().then((r) => { if (r === 'iniciou') console.log('fila de análise: começou uma análise'); });
+  void ranking.tick()
+    .then((r) => { if (r === 'iniciou') console.log('ranking do acervo: começou a gerar'); })
+    .then(() => (saindo ? undefined : fila.tick()))
+    .then((r) => { if (r === 'iniciou') console.log('fila de análise: começou uma análise'); });
 }, 30_000).unref();
 
 process.on('SIGTERM', () => sair('SIGTERM'));

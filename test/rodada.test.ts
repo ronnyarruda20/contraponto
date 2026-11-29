@@ -361,6 +361,40 @@ describe('rodada diária', () => {
     }
   });
 
+  describe('pedido de ranking', () => {
+    const montarComRanking = (cli: ReturnType<typeof clienteRodada>, dia: string, pedir: (origem: 'rodada') => Promise<void>) =>
+      criarRodadas({ sql, cliente: cli, executor: criarExecutor({ sql, cliente: cli }), modelos, agora: () => new Date(`${dia}T12:00:00Z`), ranking: { pedir } });
+    const estadoDo = async (dia: string) => (await sql`SELECT estado FROM rodada WHERE dia = ${dia}`)[0]?.estado;
+
+    it('rodada que fica pronta pede ranking, depois de gravar a rodada', async () => {
+      await chegam('rk1', 'rk2');
+      const pedidos: string[] = [];
+      const r = montarComRanking(clienteRodada(), '2026-11-21', async (o) => { pedidos.push(`${o}:${await estadoDo('2026-11-21')}`); });
+      const { rodada } = await r.diaria();
+      await r.aguardar(rodada.id);
+      expect(await lerRodada(rodada.id)).toBe('pronta');
+      expect(pedidos).toEqual(['rodada:pronta']);
+    });
+
+    it('rodada que falha não pede ranking', async () => {
+      await chegam('rk3', 'rk4');
+      const pedidos: string[] = [];
+      const r = montarComRanking(clienteRodada({ curador: () => 'isso não é json' }), '2026-11-22', async (o) => { pedidos.push(o); });
+      const { rodada } = await r.diaria();
+      await r.aguardar(rodada.id);
+      expect(await lerRodada(rodada.id)).toBe('falhou');
+      expect(pedidos).toEqual([]);
+    });
+
+    it('erro ao pedir o ranking não muda a rodada (só log)', async () => {
+      await chegam('rk5', 'rk6');
+      const r = montarComRanking(clienteRodada(), '2026-11-23', async () => { throw new Error('banco caiu ao pedir'); });
+      const { rodada } = await r.diaria();
+      await r.aguardar(rodada.id);
+      expect((await sql`SELECT estado, motivo FROM rodada WHERE id = ${rodada.id}`)[0]).toEqual({ estado: 'pronta', motivo: null });
+    });
+  });
+
   // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.
   it('custo da triagem usa o fator do horário: metade fora do pico, cheio no pico', async () => {
     await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;

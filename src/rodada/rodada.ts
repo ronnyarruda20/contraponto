@@ -61,6 +61,8 @@ export function criarRodadas(dep: {
   agora?: () => Date;
   /** Espera por análise da fila em andamento antes de ler o acervo (padrão: consulta a cada 5 s, por até 10 min). */
   esperaFila?: { intervaloMs: number; tetoMs: number };
+  /** Ranking do acervo (src/ranking/ranking.ts): a rodada pronta pede um novo. Sem ele, não pede. */
+  ranking?: { pedir(origem: 'rodada'): Promise<unknown> };
 }) {
   const { sql, cliente, executor, modelos } = dep;
   const agora = dep.agora ?? (() => new Date());
@@ -247,6 +249,12 @@ export function criarRodadas(dep: {
           VALUES (${id}, ${c.chave}, ${c.titulo}, ${c.descricao}, ${tx.json(c.itens)}) ON CONFLICT DO NOTHING`;
       }
     });
+    // Depois da transação: a rodada já está pronta, e uma falha ao pedir o ranking não pode mudar isso.
+    try {
+      await dep.ranking?.pedir('rodada');
+    } catch (e) {
+      console.error(`Rodada ${id}: não consegui pedir o ranking do acervo:`, e);
+    }
   }
 
   /** A rodada e os fios que ainda debatiam falham juntos: nada fica "debatendo" para sempre. */

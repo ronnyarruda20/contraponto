@@ -453,14 +453,14 @@ describe('rotas', () => {
     expect(await pendente()).toBe('manual');
     expect(t.cli.ranking.chamadas).toBe(0);
     expect(await rankings()).toHaveLength(0);
-    expect((await (await t.app.request('/api/ranking', t.comSessao())).json()).pendente).toBe(true);
+    expect(((await (await t.app.request('/api/ranking', t.comSessao())).json()) as { pendente: boolean }).pendente).toBe(true);
     expect((await t.app.request('/api/ranking/refazer', t.comOperador({ method: 'POST' }))).status).toBe(202);
   });
 
   it('GET /api/rodadas/ultima ganha "ranking": null sem ranking pronto, depois as 3 primeiras', async () => {
     const t = await appDeTeste(sql);
     await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-01', 'pronta')`;
-    const ler = async () => (await t.app.request('/api/rodadas/ultima', t.comOperador())).json();
+    const ler = async () => (await (await t.app.request('/api/rodadas/ultima', t.comOperador())).json()) as Record<string, unknown>;
     const antes = await ler();
     expect(antes.ranking).toBeNull();
     expect(antes).toMatchObject({ dia: '2026-12-01', estado: 'pronta' });

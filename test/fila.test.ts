@@ -23,9 +23,12 @@ const modelos = { rapido: 'deepseek-flash', forte: 'deepseek-v4-pro' };
 const T = new Date('2026-12-21T12:00:00Z');
 const min = (n: number) => new Date(T.getTime() + n * 60_000);
 
-function montar(cli = clienteRodada(), agora = () => T, op: { forte?: string; executor?: ReturnType<typeof criarExecutor> } = {}) {
+function montar(
+  cli = clienteRodada(), agora = () => T,
+  op: { forte?: string; executor?: ReturnType<typeof criarExecutor>; ranking?: { pedir(origem: 'fila'): Promise<void> } } = {},
+) {
   const executor = op.executor ?? criarExecutor({ sql, cliente: cli, agora, modeloRelator: 'deepseek-v4-pro' });
-  return { fila: criarFila({ sql, cliente: cli, executor, modelos: { ...modelos, forte: op.forte ?? modelos.forte }, agora }), executor, cli };
+  return { fila: criarFila({ sql, cliente: cli, executor, modelos: { ...modelos, forte: op.forte ?? modelos.forte }, agora, ...(op.ranking ? { ranking: op.ranking } : {}) }), executor, cli };
 }
 const ligar = (intervaloMin = 15, tetoUsdDia = 1) => gravarAjustesFila(sql, { ligada: true, intervaloMin, tetoUsdDia });
 async function enfileirar(titulo: string, itens: number[] = []) {
@@ -256,6 +259,49 @@ describe('análise', () => {
     }
     expect((await sql`SELECT estado FROM fila_analise ORDER BY id`).map((l) => l.estado)).toEqual(['falhou', 'ok', 'falhou', 'falhou']);
     expect((await lerAjustesFila(sql)).ligada).toBe(true);
+  });
+});
+
+describe('pedido de ranking', () => {
+  it('item ok em que o curador mudou o acervo pede ranking da fila, depois de gravar o item', async () => {
+    await ligar();
+    const id = await enfileirar('Muda o acervo');
+    const pedidos: string[] = [];
+    const ranking = { pedir: async (o: 'fila') => { pedidos.push(`${o}:${(await item(id)).estado}`); } };
+    const { fila } = montar(clienteRodada({ curador: curadorCria('Ideia que pede ranking') }), () => T, { ranking });
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect(pedidos).toEqual(['fila:ok']);
+  });
+
+  it('item ok sem mudança no acervo não pede; item que falha também não', async () => {
+    await ligar(5);
+    const semMudanca = await enfileirar('Nada muda');
+    const quebra = await enfileirar('Curador quebra');
+    const pedidos: string[] = [];
+    const ranking = { pedir: async (o: 'fila') => { pedidos.push(o); } };
+    let n = 0;
+    let agora = T;
+    const cli = clienteRodada({ curador: () => (++n === 1 ? { relatorio: 'Nada mudou.', operacoes: [] } : 'não é json') });
+    const { fila } = montar(cli, () => agora, { ranking });
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect((await item(semMudanca)).estado).toBe('ok');
+    agora = min(10);
+    expect(await fila.tick()).toBe('iniciou');
+    await fila.aguardar();
+    expect((await item(quebra)).estado).toBe('falhou');
+    expect(pedidos).toEqual([]);
+  });
+
+  it('erro ao pedir o ranking não muda o item', async () => {
+    await ligar();
+    const id = await enfileirar('Pedido quebra');
+    const ranking = { pedir: async () => { throw new Error('banco caiu ao pedir'); } };
+    const { fila } = montar(clienteRodada({ curador: curadorCria('Ideia do pedido que quebra') }), () => T, { ranking });
+    await fila.tick();
+    await fila.aguardar();
+    expect(await item(id)).toMatchObject({ estado: 'ok', motivo: null });
   });
 });
 

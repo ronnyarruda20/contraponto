@@ -53,6 +53,8 @@ export function criarFila(dep: {
   executor: Executor;
   modelos: { rapido: string; forte: string };
   agora?: () => Date;
+  /** Ranking do acervo (src/ranking/ranking.ts): item ok que mudou o acervo pede um novo. Sem ele, não pede. */
+  ranking?: { pedir(origem: 'fila'): Promise<unknown> };
 }) {
   const { sql, cliente, executor, modelos } = dep;
   const agora = dep.agora ?? (() => new Date());
@@ -177,13 +179,21 @@ export function criarFila(dep: {
     const custoTotal = await custoAte(item, gasto);
     const saida = cur.valor;
     // O acervo e o "ok" do item valem juntos: se a marca falhar, o acervo volta atrás.
-    await aplicarCurador(sql, item.rodadaId, saida, async (tx, aplicado) => {
+    const aplicado = await aplicarCurador(sql, item.rodadaId, saida, async (tx, aplicado) => {
       const resultado: Relatorio = { texto: saida.relatorio, contagens: aplicado.contagens, destaques: aplicado.destaques, notas, descartes: saida.descartes };
       await tx`
         UPDATE fila_analise SET estado = 'ok', nota_media = ${notaMedia}, resultado = ${tx.json(resultado as never)}, custo_usd = ${custoTotal},
           motivo = NULL, concluida_em = now()
         WHERE id = ${item.id}`;
     });
+    // Depois da transação, e só se o curador mudou algo: o item já está ok, e uma falha ao pedir não muda isso.
+    if (Object.values(aplicado.contagens).some((n) => n > 0)) {
+      try {
+        await dep.ranking?.pedir('fila');
+      } catch (e) {
+        console.error(`Fila de análise: não consegui pedir o ranking do acervo depois do item ${item.id}:`, e);
+      }
+    }
   }
 
   /** Falas e sínteses da sala (somadas do banco) + notas e curador + o que tentativas anteriores já tinham gastado. */
