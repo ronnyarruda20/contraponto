@@ -3,7 +3,7 @@ import type { Sql } from '../db/conexao.js';
 import * as repo from '../db/repositorio.js';
 import type { NovoMembro } from '../db/repositorio.js';
 import { somarUso, USO_ZERO, type Mensagem, type Pedido, type Resposta, type Uso } from '../deepseek/cliente.js';
-import { custoUsd } from '../deepseek/custo.js';
+import { custoUsd, fatorHorario } from '../deepseek/custo.js';
 import { chamarJSON, ErroJSON } from '../deepseek/json.js';
 import { escolherSufixo, novoSufixo } from '../motor/prompt.js';
 import type { Executor } from '../sala/executor.js';
@@ -72,7 +72,7 @@ export function criarRodadas(dep: {
     marcar(id, { estado: 'vazia', concluida_em: new Date(), relatorio: sql.json({ texto, contagens: ZERO, destaques: [], notas: [], descartes: [] }) });
 
   async function custo(uso: Uso, modelo: string) {
-    return custoUsd(uso, await repo.precoVigente(sql, modelo));
+    return custoUsd(uso, await repo.precoVigente(sql, modelo), fatorHorario(agora()));
   }
 
   async function processar(id: number) {

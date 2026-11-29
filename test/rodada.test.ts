@@ -185,4 +185,23 @@ describe('rodada diária', () => {
     await r.aguardar(rodada.id);
     expect(await r.ultima()).toMatchObject({ estado: 'falhou', motivo: expect.stringMatching(/debates/) });
   });
+
+  // Por último: usa dias posteriores aos dos outros testes, que dependem de `ultima()`.
+  it('custo da triagem usa o fator do horário: metade fora do pico, cheio no pico', async () => {
+    await sql`INSERT INTO preco VALUES ('deepseek-flash', 1, 0.1, 2, now() - interval '1 day')`;
+    // Uma chamada de triagem: 100 entrada * 1 + 50 saída * 2 = 200 / 1e6 = 0,0002 a preço cheio.
+    await chegam('p1');
+    const fora = montar(clienteRodada(), '2026-12-14'); // segunda 12:00 UTC: fora do pico
+    const r1 = await fora.diaria();
+    await fora.aguardar(r1.rodada.id);
+    expect((await fora.ultima())!.custoTriagem).toBeCloseTo(0.0001, 12);
+
+    await chegam('p2');
+    const cli = clienteRodada();
+    const executor = criarExecutor({ sql, cliente: cli });
+    const pico = criarRodadas({ sql, cliente: cli, executor, modelos, agora: () => new Date('2026-12-15T07:00:00Z') }); // terça 07:00 UTC: pico
+    const r2 = await pico.diaria();
+    await pico.aguardar(r2.rodada.id);
+    expect((await pico.ultima())!.custoTriagem).toBeCloseTo(0.0002, 12);
+  });
 });
