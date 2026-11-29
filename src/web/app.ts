@@ -4,7 +4,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { streamSSE } from 'hono/streaming';
 import type { Config } from '../config.js';
 import type { Sql } from '../db/conexao.js';
-import { registrarResultadoTeste, type Efeito } from '../db/acervo.js';
+import { grafoAcervo, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
 import { gravarItens, validarEntrada } from '../externo/entrada.js';
@@ -13,6 +13,7 @@ import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
 import { criarAuth } from './auth.js';
 import { paginaEntrar, paginaInicio, paginaSala } from './paginas.js';
+import { paginaAcervo } from './paginasAcervo.js';
 import { exigirToken } from './token.js';
 
 const lista = (v: unknown): string[] => (Array.isArray(v) ? v : v == null ? [] : [v]).map(String);
@@ -30,6 +31,11 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
   });
   app.use('/palco.css', serveStatic({ root: './public' }));
   app.use('/sala.js', serveStatic({ root: './public' }));
+  app.use('/acervo.js', serveStatic({ root: './public' }));
+  app.use('/vendor/cytoscape.min.js', serveStatic({
+    root: './node_modules/cytoscape/dist',
+    rewriteRequestPath: (p) => p.replace(/^\/vendor/, ''),
+  }));
   app.get('/entrar', (c) => c.html(paginaEntrar(c.req.query('erro') === '1')));
   app.route('/', rotas);
 
@@ -57,6 +63,15 @@ export function criarApp(dep: { sql: Sql; executor: Executor; cfg: Config; rodad
   });
 
   app.use('*', exigir);
+
+  app.get('/acervo', (c) => c.html(paginaAcervo()));
+  app.get('/api/acervo', async (c) => c.json(await grafoAcervo(sql)));
+  app.get('/api/ideias/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isSafeInteger(id) || id <= 0) return c.notFound();
+    const i = await lerIdeia(sql, id);
+    return i ? c.json(i) : c.notFound();
+  });
 
   app.get('/', async (c) =>
     c.html(paginaInicio(await repo.listarSalas(sql), cfg.modelos, (await repo.lerAjustes(sql)).rodadasPadrao, await resumoRodadas(sql, 7))));

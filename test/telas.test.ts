@@ -61,3 +61,39 @@ describe('página inicial', () => {
     expect(p).toContain('1 operação(ões) do curador descartada(s)');
   });
 });
+
+describe('tela do acervo', () => {
+  it('a página traz o grafo, os filtros, o Cytoscape local e o script', async () => {
+    const p = await pagina('/acervo');
+    expect(p).toContain('id="grafo"');
+    expect(p).toContain('<script src="/vendor/cytoscape.min.js"></script>');
+    expect(p).toContain('<script type="module" src="/acervo.js"></script>');
+    expect(p).toContain('value="morta"');
+    expect(p).not.toMatch(/value="morta" checked/);
+    expect(p).toMatch(/value="nova" checked/);
+  });
+
+  it('o Cytoscape e o acervo.js são servidos sem login', async () => {
+    const cy = await t.app.request('/vendor/cytoscape.min.js');
+    expect(cy.status).toBe(200);
+    expect(cy.headers.get('content-type')).toMatch(/javascript/);
+    expect((await cy.text()).length).toBeGreaterThan(100_000);
+    expect((await t.app.request('/acervo.js')).status).toBe(200);
+  });
+
+  it('API do acervo exige sessão e devolve ideias, relações e o detalhe', async () => {
+    expect((await t.app.request('/api/acervo')).status).toBe(401);
+    const [{ id }] = await sql`INSERT INTO ideia (titulo, descricao, teste) VALUES ('Lembrete por WhatsApp', 'd', 'falar com 5 clínicas') RETURNING id`;
+    const g = await (await t.app.request('/api/acervo', t.comSessao())).json();
+    expect(g.ideias).toContainEqual({ id: Number(id), titulo: 'Lembrete por WhatsApp', estado: 'nova', forca: 0 });
+    expect(Array.isArray(g.relacoes)).toBe(true);
+    const d = await (await t.app.request(`/api/ideias/${id}`, t.comSessao())).json();
+    expect(d).toMatchObject({ id: Number(id), teste: 'falar com 5 clínicas', eventos: [], itens: [], relacoes: [] });
+  });
+
+  it('detalhe: 404 para id inexistente ou que não é número', async () => {
+    expect((await t.app.request('/api/ideias/999999', t.comSessao())).status).toBe(404);
+    expect((await t.app.request('/api/ideias/abc', t.comSessao())).status).toBe(404);
+    expect((await t.app.request('/api/ideias/-1', t.comSessao())).status).toBe(404);
+  });
+});

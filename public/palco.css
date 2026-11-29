@@ -79,3 +79,36 @@ legend { font-weight: 500; margin-bottom: 6px; }
 .notas thead th { color: var(--mudo); font: 500 12px var(--mono); text-transform: uppercase; letter-spacing: .08em; }
 .notas td.isolada { color: #FF4D6D; font-weight: 700; }
 .notas td.media { color: var(--mudo); }
+.acervo { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; padding: 0 40px 40px; }
+@media (max-width: 900px) { .acervo { grid-template-columns: 1fr; } }
+.mapa { position: relative; padding: 12px; }
+#grafo { width: 100%; height: calc(100vh - 190px); min-height: 480px; }
+.filtros { display: flex; gap: 8px; flex-wrap: wrap; }
+.filtro { display: inline-flex; gap: 6px; align-items: center; padding: 5px 12px; border-radius: 999px; background: var(--vidro-forte); color: var(--texto); cursor: pointer; }
+.filtro::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--cor); }
+.filtro input { width: auto; margin: 0; }
+.vazio { position: absolute; left: 0; right: 0; top: 50%; text-align: center; }
+.painel { padding: 22px; display: grid; gap: 12px; align-content: start; max-height: calc(100vh - 110px); overflow: auto; }
+.painel h2 { margin: 0; font-weight: 500; line-height: 1.2; }
+.painel h3 { margin: 8px 0 0; font-size: 12px; color: var(--mudo); text-transform: uppercase; letter-spacing: .12em; font-weight: 500; }
+.estado-pilula { justify-self: start; padding: 4px 10px; border-radius: 999px; color: var(--escuro); background: var(--cor); }
+.descricao { margin: 0; white-space: pre-wrap; }
+.teste { padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.22); border-left: 3px solid #FFB547; }
+.teste p { margin: 4px 0 0; }
+.resultado { display: grid; gap: 8px; }
+.eventos, .itens, .relacoes { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.eventos li { padding: 8px 12px; border-radius: 12px; background: rgba(255,255,255,.035); }
+.eventos li.do-dono { border: 1px solid rgba(169,155,255,.5); }
+.eventos p { margin: 2px 0 0; white-space: pre-wrap; }
+.itens a { border-bottom: 1px solid var(--linha); }
+.relacoes button { all: unset; cursor: pointer; border-bottom: 1px dashed var(--linha); }
+.notas thead th:first-child { text-align: left; }
+@media (max-width: 900px) {
+  .topo { padding: 16px; flex-wrap: wrap; gap: 8px; }
+  .faixa { padding: 0 16px 16px; }
+  .acervo { padding: 0 16px 24px; }
+  .acervo > * { min-width: 0; }
+  .painel { max-height: none; }
+  #grafo { height: 60vh; min-height: 360px; }
+  .notas { display: block; overflow-x: auto; }
+}
