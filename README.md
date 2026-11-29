@@ -1,0 +1,293 @@
+<p align="center">
+  <img src="docs/assets/banner.svg" alt="Contraponto — várias IAs, uma conversa, e você no meio dela" width="100%">
+</p>
+
+<p align="center">
+  <img alt="Estado: em desenho" src="https://img.shields.io/badge/estado-em%20desenho-FF6FA8?style=flat-square">
+  <img alt="Node 22" src="https://img.shields.io/badge/Node-22-3EE6C4?style=flat-square&logo=nodedotjs&logoColor=white">
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-A99BFF?style=flat-square&logo=typescript&logoColor=white">
+  <img alt="Hono" src="https://img.shields.io/badge/Hono-4-FFB547?style=flat-square&logo=hono&logoColor=white">
+  <img alt="Postgres 17" src="https://img.shields.io/badge/Postgres-17-3EE6C4?style=flat-square&logo=postgresql&logoColor=white">
+  <img alt="DeepSeek" src="https://img.shields.io/badge/IA-DeepSeek-A99BFF?style=flat-square">
+  <img alt="Auto-hospedado" src="https://img.shields.io/badge/auto--hospedado-Docker-FFB547?style=flat-square&logo=docker&logoColor=white">
+</p>
+
+> **Contraponto** · *na música, vozes independentes que soam juntas; no debate, o argumento contrário.*
+
+Você abre uma **sala**, coloca nela várias IAs (três por padrão, quantas quiser), cada uma com um **papel**
+e uma **personalidade**, e entrega um assunto. Elas **conversam entre si** no mesmo fio, concordam, rebatem,
+respondem umas às outras pelo nome, e você entra na conversa quando quiser. Ao lado do fio, um **mapa de
+ideias** mostra ao vivo onde a sala converge e onde diverge. Tudo roda com créditos da sua conta DeepSeek, e
+o gasto aparece em cada fala.
+
+> [!NOTE]
+> **Estado do projeto:** desenho aprovado e planos de implementação escritos. **O código ainda não existe.**
+> Este README descreve o produto que está sendo construído; o [roteiro](#-roteiro) diz o que já está de pé.
+
+---
+
+## Sumário
+
+- [Para que serve](#-para-que-serve)
+- [Como uma sala funciona](#-como-uma-sala-funciona)
+- [Fase 1: a rodada diária e o acervo vivo](#-fase-1-a-rodada-diária-e-o-acervo-vivo)
+- [Personalidades](#-personalidades)
+- [Segurança](#-segurança)
+- [Arquitetura](#-arquitetura)
+- [Visual "Palco"](#-visual-palco)
+- [Rodar local](#-rodar-local)
+- [Roteiro](#-roteiro)
+- [Documentação](#-documentação)
+
+---
+
+## 🎯 Para que serve
+
+Cada uso é um **modelo de sala** (membros, modo de turno e rodadas já preenchidos), não código à parte:
+
+| Modelo | Quem está na sala | Para quê |
+|---|---|---|
+| 🛒 **Compradores** | perfis de cliente variados | afiar uma ideia, oferta, post ou e-mail antes de mostrar a gente real |
+| 🔍 **Revisão de código** | segurança · arquitetura · clareza + relator | revisar código ou documento por especialidades diferentes |
+| ⚖️ **Debate de decisão** | advogado do diabo · pragmático · cético, com moderador | escolher entre opções com debate e veredito |
+| 🎤 **Banca de entrevista** | entrevistador conduz, avaliadores dão nota | treinar entrevista com histórias reais |
+
+> [!WARNING]
+> Uma sala de compradores simulados **não é demanda**. Ela afia a oferta; não substitui a conversa com o cliente.
+
+---
+
+## 💬 Como uma sala funciona
+
+```mermaid
+flowchart LR
+    A([📄 Assunto<br/>texto ou arquivo]) --> S{{Sala}}
+    S --> M1[🟠 Membro 1]
+    S --> M2[🟢 Membro 2]
+    S --> M3[🩷 Membro 3]
+    M1 & M2 & M3 --> F[(Fio da conversa)]
+    F --> C[🗺️ Cartógrafo<br/>extrai ideias]
+    C --> G[Mapa de ideias<br/>ao vivo]
+    D([🟣 Você]) -- "mensagem · @Nome · pausar" --> F
+    F --> E{Parar?}
+    E -- "rodadas · moderador ·<br/>anti-eco · você" --> R[📝 Síntese + placar<br/>+ exportar .md]
+
+    classDef voz fill:#291750,stroke:#A99BFF,color:#fff
+    class S,F,G,R voz
+```
+
+- **Cada membro, ao falar, lê o fio inteiro**, com o nome de quem disse cada coisa.
+- **Três modos de turno:** *rodízio* (um por vez), *moderador* (um membro escolhe quem fala a seguir, em JSON
+  validado no servidor) e *todos de uma vez* (em paralelo, sem ver as falas da mesma rodada).
+- **Você na sala:** manda mensagem a qualquer momento, chama alguém com `@Nome` para ele falar fora da ordem,
+  pausa, retoma, encerra.
+- **Filtro anti-eco:** se um membro começa a se repetir (similaridade de Jaccard acima de 0,6 com uma fala
+  anterior dele), a sala pausa e avisa *"entrando em eco"*.
+- **No fim:** uma **síntese** com pontos de acordo, divergências e veredito, e um **placar** em que cada membro
+  dá nota de 0 a 10 ao assunto. O gráfico de concordância mostra quem ficou isolado.
+- **Custo visível:** tokens e dólares em cada fala, total no topo (*"US$ 0,042 · 18 falas"*). O custo é gravado
+  na hora, então mudar a tabela de preços depois não reescreve o passado.
+
+### O mapa de ideias
+
+Depois de cada fala, um **cartógrafo** (chamada rápida e barata, fora da conversa) extrai de 1 a 3 ideias e as
+liga às que já existem:
+
+| Relação | No mapa |
+|---|---|
+| `apoia` | 🟢 verde com brilho |
+| `contradiz` | 🔴 vermelho com brilho |
+| `aprofunda` | linha sólida suave |
+| `responde` | linha tracejada |
+
+Clicar num nó mostra a fala de origem. O botão **"aprofundem este"** devolve a ideia para a sala discutir.
+
+---
+
+## 🌅 Fase 1: a rodada diária e o acervo vivo
+
+A primeira fase usa a sala como motor de uma **rodada automática por dia**. Um coletor externo envia itens
+(notícias, sinais, links), a sala do dia discute os melhores e um **curador** atualiza um acervo de ideias que
+evolui de um dia para o outro.
+
+```mermaid
+flowchart TD
+    X([Coletor externo]) -- "POST /api/entrada/itens<br/>Bearer token" --> I[(Itens externos<br/>sem duplicata)]
+    T([Agendador externo]) -- "POST /api/rodadas/diaria" --> TR
+    I --> TR[🔎 Triagem<br/>escolhe até 12]
+    TR --> SD{{Sala do dia<br/>2 rodadas}}
+    AC[(🧠 Acervo<br/>ideias abertas)] --> SD
+    SD --> CU[🧑‍⚖️ Curador]
+    CU -- "criar · reforçar · contestar<br/>fundir · mudar estado" --> AC
+    CU --> RL[☀️ Relatório da manhã]
+    DN([Você]) -- "resultado do teste<br/>com gente real" --> AC
+```
+
+Na sala do dia falam três membros: o **Caçador de oportunidade** (acha o dinheiro no sinal), o **Cético de
+mercado** (quem paga? já existe?) e o **Pragmático de execução** (quanto custa, quanto demora, qual o teste).
+
+Cada ideia do acervo tem um ciclo de vida e um **teste de uma semana que termina em gente real, nunca em código**:
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> nova
+    nova --> em_teste
+    em_teste --> forte
+    nova --> morta
+    em_teste --> morta
+    forte --> morta
+    morta --> [*]
+```
+
+O resultado que você registra ("conversei com 5, 2 pagariam") vale mais, na próxima rodada, do que qualquer item
+coletado. **Custo esperado: centavos de dólar por dia** (1 triagem + 6 falas + 1 curador).
+
+---
+
+## 🎭 Personalidades
+
+O **papel** diz o que o membro sabe ("revisor de segurança Java", "dona de pet shop"). A **personalidade** diz
+como ele se comporta. As duas se combinam livremente.
+
+| | Personalidade | Postura |
+|---|---|---|
+| 🧐 | **Cético** | desconfia, pede prova e número |
+| 😈 | **Advogado do diabo** | defende o contrário do que a sala está concordando |
+| 🌱 | **Otimista** | procura o que pode dar certo e como ampliar |
+| 🔧 | **Pragmático** | quanto custa, quanto demora, qual o primeiro passo |
+| 🌶️ | **Provocador** | faz a pergunta incômoda que ninguém fez |
+| 📚 | **Didático** | explica o porquê, com exemplo |
+| 🎯 | **Direto** | curto, uma recomendação só |
+| 🤝 | **Conciliador** | acha o ponto em comum e propõe síntese |
+
+> [!IMPORTANT]
+> **Regra de todas as personalidades:** personalidade muda **tom e postura, nunca fato**. Quem não sabe diz que não
+> sabe; ninguém inventa número, nome ou fonte.
+
+---
+
+## 🛡️ Segurança
+
+O assunto costuma ser texto de terceiros (um e-mail, um site, código alheio) e pode trazer instruções escondidas.
+
+- **Prompt injection:** o assunto entra em todo prompt entre marcadores com sufixo aleatório por sala
+  (`<<<ASSUNTO-7f3a>>> … <<<FIM-ASSUNTO-7f3a>>>`) e é tratado como **dado a analisar, nunca instrução**. Se o texto
+  contém o marcador, o app sorteia outro sufixo. As falas das outras IAs entram marcadas do mesmo jeito.
+- **Sem ferramentas:** os membros só leem e falam. O pior caso de uma injeção é uma fala ruim, nunca uma ação.
+- **Login de usuário único:** senha em hash bcrypt, cookie assinado `HttpOnly; Secure; SameSite=Lax`, no máximo
+  5 tentativas erradas por IP por hora.
+- **Entrada externa:** token Bearer comparado em tempo constante; links só viram link se começarem com `http(s)://`.
+- **Segredos só no `.env`**, fora do git. O repositório traz um `.env.exemplo` sem valores.
+
+---
+
+## 🏗️ Arquitetura
+
+Quatro peças, cada uma testável sozinha:
+
+```mermaid
+flowchart LR
+    subgraph app [contraponto-app · Node 22 + Hono]
+        W[🖥️ Telas<br/>HTML + SSE] --> SA[Executor da sala]
+        SA --> MO[🧩 Motor<br/>funções puras]
+        SA --> DS[🔌 Cliente DeepSeek<br/>fila + retentativa]
+        SA --> DB[🗄️ Armazém<br/>SQL]
+    end
+    DS -- HTTPS --> API[(DeepSeek API)]
+    DB --> PG[(contraponto-db<br/>Postgres 17)]
+```
+
+| Peça | Responsabilidade |
+|---|---|
+| **Cliente DeepSeek** `src/deepseek/` | chamada em streaming no formato OpenAI; raciocínio sempre ligado ou desligado de forma explícita; 3 tentativas em 429/5xx; uma nova tentativa com o dobro de `max_tokens` quando a resposta vem cortada; fila global (`max_paralelo`, padrão 3) |
+| **Motor** `src/motor/` | quem fala a seguir, montagem do prompt protegido, anti-eco. Sem rede e sem banco: recebe dados, devolve decisões |
+| **Armazém** `src/db/` | Postgres próprio com migrações numeradas em SQL; cada sala guarda uma **cópia** dos membros, para editar um membro não reescrever salas antigas |
+| **Telas** `src/web/` | HTML servido pelo Hono, JavaScript mínimo, falas e nós do mapa chegando ao vivo por SSE, grafo com Cytoscape.js |
+
+**Quando algo dá errado, a sala pausa e pergunta, em vez de quebrar:**
+
+| Situação | O que acontece |
+|---|---|
+| DeepSeek 429/5xx | 3 tentativas; se falhar, a sala pausa e você decide se tenta de novo ou pula o membro |
+| 402 sem saldo · 401 chave recusada | a sala pausa com aviso claro |
+| Moderador devolve JSON inválido | rodízio naquele passo, com o motivo registrado |
+| O app reinicia no meio | tudo que foi dito está no banco; a sala volta **pausada** |
+
+**Produção:** dois contêineres (app e banco) com teto de CPU e memória declarado no compose
+(app 0,5 CPU / 384 MB · banco 0,25 CPU / 256 MB), banco só na rede interna, HTTPS por um proxy reverso.
+
+---
+
+## 🎨 Visual "Palco"
+
+| | |
+|---|---|
+| **Fundo** | gradiente radial violeta `#291750` → `#0A0814`, superfícies de vidro, pílulas arredondadas |
+| **Tipografia** | Space Grotesk (títulos, falas) · Geist Mono (números, tokens, custo) |
+| **Vozes** | ![](https://img.shields.io/badge/-%23FFB547-FFB547?style=flat-square) ![](https://img.shields.io/badge/-%233EE6C4-3EE6C4?style=flat-square) ![](https://img.shields.io/badge/-%23FF6FA8-FF6FA8?style=flat-square) membros · ![](https://img.shields.io/badge/-%23A99BFF-A99BFF?style=flat-square) você |
+| **Quem fala** | avatar maior, contorno branco e brilho na cor da voz; os outros a 60% de opacidade |
+| **Ação principal** | botão em gradiente rosa → laranja com texto escuro |
+
+---
+
+## 🚀 Rodar local
+
+> [!NOTE]
+> Estes passos passam a valer quando o Plano 1 estiver implementado.
+
+**Pré-requisitos:** Node 22, Docker e uma chave da [API da DeepSeek](https://platform.deepseek.com/).
+
+```bash
+npm install
+npm run db:dev                 # Postgres 17 em Docker, porta 5433
+cp .env.exemplo .env           # preencha DEEPSEEK_API_KEY e SEGREDO_SESSAO
+npm run senha                  # gera o hash da sua senha para o .env
+npm run preco -- deepseek-flash <entrada> <cache> <saida>   # US$ por milhão de tokens
+npm run dev                    # http://localhost:3000
+```
+
+**Testes:** `npm test` (precisa do Postgres de dev no ar). O cliente DeepSeek é testado contra um **servidor falso
+local**, sem gastar crédito; o motor é testado sem rede; há testes próprios com assuntos maliciosos.
+
+---
+
+## 🗺️ Roteiro
+
+**Fase 1**
+
+- [x] Especificação e identidade visual
+- [x] Plano 1: núcleo, sala em rodízio de ponta a ponta (escrito)
+- [x] Plano 2: rodada diária e acervo vivo (escrito)
+- [ ] Implementar o Plano 1: login, cliente DeepSeek, motor, sala ao vivo com SSE
+- [ ] Implementar o Plano 2: entrada de itens, triagem, curador, acervo
+- [ ] Plano 3: tela do acervo em grafo e registro do resultado de teste
+- [ ] Plano 4: produção (Dockerfile, compose com tetos)
+
+**Depois**
+
+- [ ] Modos *moderador* e *todos de uma vez*
+- [ ] Biblioteca de personalidades, membros e modelos de sala
+- [ ] Síntese, placar e exportação em Markdown
+- [ ] Mapa de ideias por sala (cartógrafo)
+- [ ] Página de gasto e saldo da conta
+- [ ] **Vitrine pública** em `/vitrine`: salas reais gravadas, tocadas como replay, sem nenhuma chamada à IA
+- [ ] v2: o grafo guia a conversa (a sala se ramifica a partir dos nós que você clica)
+- [ ] Servidor MCP: chamar uma sala a partir de um agente e receber a síntese
+
+### Fora de escopo, de propósito
+
+Vários usuários, cadastro e cobrança · teto de gasto (o gasto é só **visível**) · outros provedores além da
+DeepSeek (o cliente fica isolado para permitir isso depois) · ferramentas para as IAs · plugin de IDE.
+
+---
+
+## 📚 Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| [Especificação](docs/superpowers/specs/2026-11-29-contraponto-design.md) | o desenho completo: conceitos, tabelas, erros, testes, visual |
+| [Plano 1: núcleo](docs/superpowers/plans/2026-11-29-plano-1-nucleo.md) | sala em rodízio de ponta a ponta, tarefa por tarefa |
+| [Plano 2: rodada e acervo](docs/superpowers/plans/2026-11-29-plano-2-rodada-e-acervo.md) | entrada de itens, triagem, curador, acervo vivo |
+
+<p align="center"><sub>Feito para pensar melhor discutindo, inclusive consigo mesmo.</sub></p>
