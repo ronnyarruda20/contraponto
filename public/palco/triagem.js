@@ -12,7 +12,10 @@ export function marcaDaTriagem(t) {
   if (!t) return null;
   if (t.estado === 'gerando') return { texto: 'avaliando', classe: 'andando' };
   if (t.estado === 'falhou') return { texto: 'avaliação falhou', classe: 'falhou' };
-  const total = (t.avancam ?? 0) + (t.ressalvas ?? 0) + (t.barram ?? 0) + (t.semResposta ?? 0);
+  const responderam = (t.avancam ?? 0) + (t.ressalvas ?? 0) + (t.barram ?? 0);
+  const total = responderam + (t.semResposta ?? 0);
+  // Barrada sem ninguém ter barrado de fato: menos de 10 perfis responderam no formato.
+  if (t.resultado === 'barrada' && responderam < 10) return { texto: `barrada · só ${responderam} de ${total} responderam`, classe: 'barrada' };
   if (t.resultado === 'barrada') return { texto: `barrada · ${t.barram ?? 0} ${t.barram === 1 ? 'barra' : 'barram'}`, classe: 'barrada' };
   return { texto: `passou · ${(t.avancam ?? 0) + (t.ressalvas ?? 0)} de ${total}`, classe: 'passou' };
 }
@@ -52,12 +55,15 @@ export function estadoDaTriagem(r) {
   const corte = `ideias com mais de ${r.corte ?? 50} pontos`;
   if (r.parado) return { texto: 'Segunda triagem parou depois de duas falhas seguidas' + (r.ultimaFalha?.motivo ? ': ' + r.ultimaFalha.motivo : '') + '. Peça a avaliação de uma ideia para tentar de novo.', alerta: true };
   if (r.gerando) return { texto: 'Segunda triagem: os 20 perfis estão avaliando agora…', alerta: false };
-  if (r.pedidoManual != null) return { texto: 'Segunda triagem: pedido feito, sai quando a rodada, a fila e o ranking pararem.', alerta: false };
+  if (r.pedidoManual != null) return { texto: 'Segunda triagem: pedido feito' + (r.motivoEspera ? ', esperando: ' + r.motivoEspera + '.' : ', sai quando a rodada, a fila e o ranking pararem.'), alerta: false };
+  if (r.motivoEspera) return { texto: `Segunda triagem esperando: ${r.motivoEspera}.`, alerta: /teto do dia atingido|sem preço/i.test(r.motivoEspera) };
   return { texto: r.ligada ? `Segunda triagem ligada: 20 perfis avaliam as ${corte}.` : `Segunda triagem automática desligada: os 20 perfis só avaliam a pedido (${corte}).`, alerta: false };
 }
 
 // O que aconteceu com um pedido de avaliar uma ideia. Como no ranking, o servidor não gera na hora.
 // idAntes = id da triagem que a ideia tinha quando o pedido foi feito (null se nenhuma).
+// O pedido atendido se reconhece pela triagem de id novo: `pedidoManual` já volta a null quando ela nasce.
+// Se `pedidoManual` some sem triagem nova (a ideia morreu antes da vez dela), o pedido não foi atendido.
 export function andamentoDaTriagem(idAntes, ideiaId, r, viuAndamento) {
   if (!r) return 'esperando';
   const t = r.ideias?.find((i) => i.ideiaId === ideiaId)?.triagem ?? null;
@@ -66,8 +72,8 @@ export function andamentoDaTriagem(idAntes, ideiaId, r, viuAndamento) {
     if (t.estado === 'falhou') return 'falhou';
     return 'esperando';
   }
-  if (r.pedidoManual === ideiaId || r.gerando) return 'esperando';
-  return viuAndamento ? 'falhou' : 'esperando';
+  if (r.pedidoManual === ideiaId) return 'esperando';
+  return viuAndamento ? 'nao_atendido' : 'esperando';
 }
 
 // existe = false quando a rota ainda não está no servidor (404): quem chama esconde tudo e tenta depois.

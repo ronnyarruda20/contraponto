@@ -16,6 +16,8 @@ describe('segunda triagem: textos da tela', () => {
     expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', barram: 1 })).toEqual({ texto: 'barrada · 1 barra', classe: 'barrada' });
     expect(marcaDaTriagem({ id: 4, estado: 'gerando', resultado: null, avancam: null })).toEqual({ texto: 'avaliando', classe: 'andando' });
     expect(marcaDaTriagem({ id: 4, estado: 'falhou', motivo: 'x' })).toEqual({ texto: 'avaliação falhou', classe: 'falhou' });
+    // barrada por falta de resposta, e não porque alguém barrou
+    expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', avancam: 5, ressalvas: 2, barram: 1, semResposta: 12 })).toEqual({ texto: 'barrada · só 8 de 20 responderam', classe: 'barrada' });
     // quem não respondeu entra no total: passou com 12 de 20, e não de 16
     expect(marcaDaTriagem({ ...pronta, avancam: 7, ressalvas: 5, barram: 4, semResposta: 4 })).toEqual({ texto: 'passou · 12 de 20', classe: 'passou' });
   });
@@ -68,6 +70,11 @@ describe('segunda triagem: textos da tela', () => {
     expect(estadoDaTriagem({ ...base, ligada: true, corte: 60 })).toEqual({ texto: 'Segunda triagem ligada: 20 perfis avaliam as ideias com mais de 60 pontos.', alerta: false });
     expect(estadoDaTriagem({ ...base, gerando: true })!.texto).toBe('Segunda triagem: os 20 perfis estão avaliando agora…');
     expect(estadoDaTriagem({ ...base, pedidoManual: 7 })!.texto).toBe('Segunda triagem: pedido feito, sai quando a rodada, a fila e o ranking pararem.');
+    expect(estadoDaTriagem({ ...base, pedidoManual: 7, motivoEspera: 'ranking sendo gerado' })!.texto).toBe('Segunda triagem: pedido feito, esperando: ranking sendo gerado.');
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'as avaliações automáticas esperam a rodada de hoje' })).toEqual({ texto: 'Segunda triagem esperando: as avaliações automáticas esperam a rodada de hoje.', alerta: false });
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'parte da triagem no teto do dia já usada' })!.alerta).toBe(false);
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'teto do dia atingido' })!.alerta).toBe(true);
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'sem preço cadastrado para deepseek-flash' })!.alerta).toBe(true);
     expect(estadoDaTriagem({ ...base, parado: true, ultimaFalha: { em: 'x', motivo: 'menos de 10 responderam' } }))
       .toEqual({ texto: 'Segunda triagem parou depois de duas falhas seguidas: menos de 10 responderam. Peça a avaliação de uma ideia para tentar de novo.', alerta: true });
   });
@@ -78,16 +85,20 @@ describe('segunda triagem: textos da tela', () => {
     // logo depois do clique: a triagem ainda é a antiga e o servidor não marcou nada
     expect(andamentoDaTriagem(3, 7, com(pronta), false)).toBe('esperando');
     expect(andamentoDaTriagem(3, 7, com(pronta, { pedidoManual: 7 }), true)).toBe('esperando');
-    expect(andamentoDaTriagem(3, 7, com({ id: 4, estado: 'gerando' }, { gerando: true }), true)).toBe('esperando');
+    // durante a geração o pedidoManual já voltou a null: o que vale é a triagem de id novo
+    expect(andamentoDaTriagem(3, 7, com({ id: 4, estado: 'gerando' }, { gerando: true, pedidoManual: null }), true)).toBe('esperando');
     expect(andamentoDaTriagem(3, 7, com({ ...pronta, id: 4 }), true)).toBe('cumprido');
     expect(andamentoDaTriagem(3, 7, com({ id: 4, estado: 'falhou', motivo: 'x' }), true)).toBe('falhou');
-    expect(andamentoDaTriagem(3, 7, com(pronta), true)).toBe('falhou');
+    // o pedido sumiu sem triagem nova: a ideia morreu antes da vez dela
+    expect(andamentoDaTriagem(3, 7, com(pronta), true)).toBe('nao_atendido');
+    // outra ideia sendo avaliada não segura o pedido desta
+    expect(andamentoDaTriagem(3, 7, com(pronta, { gerando: true }), true)).toBe('nao_atendido');
     // primeira avaliação da ideia
     expect(andamentoDaTriagem(null, 7, com(null, { pedidoManual: 7 }), true)).toBe('esperando');
     expect(andamentoDaTriagem(null, 7, com({ ...pronta, id: 1 }), false)).toBe('cumprido');
     // ideia que nem está na lista (abaixo do corte, nunca triada)
     expect(andamentoDaTriagem(null, 99, base, false)).toBe('esperando');
-    expect(andamentoDaTriagem(null, 99, base, true)).toBe('falhou');
+    expect(andamentoDaTriagem(null, 99, base, true)).toBe('nao_atendido');
   });
 });
 

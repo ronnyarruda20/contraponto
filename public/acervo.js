@@ -393,12 +393,15 @@ function desenharTriagemNoPainel() {
   if (!morta) {
     const b = el('button', 'botao-fantasma', t ? 'Avaliar de novo' : 'Avaliar com os 20 perfis');
     b.type = 'button';
-    b.disabled = andando || !!pedidoTriagem;
+    // O servidor guarda um pedido manual por vez: com um esperando, os botões das outras ideias ficam travados.
+    const outro = triagem.pedidoManual != null && triagem.pedidoManual !== id;
+    b.disabled = andando || !!pedidoTriagem || outro;
+    if (outro) b.title = 'Já há um pedido de avaliação esperando a vez.';
     b.onclick = () => pedirTriagem(id);
     blocos.push(b);
   }
   if (avisoTriagem?.ideiaId === id) blocos.push(el('p', 'erro', avisoTriagem.texto));
-  else if (andando && t?.estado !== 'gerando') blocos.push(el('p', 'mono mudo', 'pedido feito: sai quando a rodada, a fila e o ranking pararem'));
+  else if (andando && t?.estado !== 'gerando') blocos.push(el('p', 'mono mudo', 'pedido feito' + (triagem.motivoEspera ? ' · esperando: ' + triagem.motivoEspera : ': sai quando a rodada, a fila e o ranking pararem')));
 
   for (const g of votosPorGrupo(t?.estado === 'pronta' ? t : null, triagem.grupos, triagem.perfis)) {
     const d = el('details', 'tr-grupo');
@@ -432,11 +435,12 @@ async function atualizarTriagem() {
     if (r.dados) {
       if (pedidoTriagem) {
         const p = pedidoTriagem;
-        if (r.dados.gerando || r.dados.pedidoManual === p.ideiaId) p.viu = true;
+        if (r.dados.pedidoManual === p.ideiaId) p.viu = true;
         let andamento = andamentoDaTriagem(p.idAntes, p.ideiaId, r.dados, p.viu);
         if (andamento === 'esperando' && Date.now() - p.em > ESPERA_MAXIMA_MS) andamento = 'perdido';
         if (andamento !== 'esperando') pedidoTriagem = null;
-        if (andamento === 'falhou') avisoTriagem = { ideiaId: p.ideiaId, texto: 'A avaliação não saiu' + (r.dados.ultimaFalha?.motivo ? ': ' + r.dados.ultimaFalha.motivo : '.') + ' Tente de novo.' };
+        // Na falha, o motivo já aparece no bloco, vindo da própria triagem.
+        if (andamento === 'nao_atendido') avisoTriagem = { ideiaId: p.ideiaId, texto: 'O pedido não foi atendido: a ideia saiu do acervo aberto antes da vez dela.' };
         if (andamento === 'perdido') avisoTriagem = { ideiaId: p.ideiaId, texto: 'O pedido não teve resposta em 15 minutos. Tente de novo.' };
       }
       triagem = r.dados;
