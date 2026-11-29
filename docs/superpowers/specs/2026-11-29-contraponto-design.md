@@ -282,6 +282,10 @@ avaliador de STAR) treinando com histórias reais do autor. Uma gravação dela,
 - **Material de referência por membro:** um arquivo fixo anexado a um membro (tabela de preço, regulamento),
   com as mesmas regras de delimitação do §3.4.
 - **Servidor MCP:** chamar o Contraponto de um agente (Claude Code) com um modelo de sala e receber a síntese.
+- **Brainstorm como sala manual:** as mesmas quatro etapas da rodada diária (§10.2), abertas pelo dono sobre um
+  tema que ele cola, sem depender do coletor.
+- **Medir a sala contra uma chamada só:** uma vez por semana, os mesmos itens passam por uma única chamada, sem
+  brainstorm, e os dois resultados ficam lado a lado. Vira a seção "o que foi medido" do README.
 
 ## 9. Identidade visual — "Palco" (decidida em 29/11)
 
@@ -303,7 +307,10 @@ Escolhida entre três direções (Partitura, Palco, Editorial), cada uma desenha
 
 A primeira fase não é a sala manual: é uma **rodada automática por dia** sobre itens que um coletor externo
 manda, alimentando um **acervo de ideias que evolui de um dia para o outro**. A sala manual (§3) continua
-existindo e é o motor da rodada.
+existindo e é o motor da rodada: cada ideia em debate é uma sala.
+
+**Objetivo (dito pelo dono em 29/11):** isto não é um produto. É um lugar de discussão que dá um norte ao dono e,
+principalmente, uma peça de portfólio. As decisões desta seção se medem por isso, não por tração.
 
 ### 10.1 Entrada de itens externos
 
@@ -319,20 +326,44 @@ existindo e é o motor da rodada.
 
 - `POST /api/rodadas/diaria` (mesmo token). Quem agenda é o sistema de fora (o app não tem relógio próprio).
   Uma rodada por dia no máximo: uma segunda chamada no mesmo dia (fuso `America/Sao_Paulo`) devolve a rodada
-  existente. Tabela `rodada` (id, dia, sala_id, estado, itens_triados, custo_usd, relatorio, criada_em).
+  existente. Tabela `rodada` (id, dia, estado, itens_triados, candidatas, custos por etapa, relatorio, criada_em).
 - **Triagem:** uma chamada `flash` sem raciocínio recebe os itens chegados desde a última rodada (título, fonte,
   tema; até 400, os mais recentes) e o contexto do dono, e devolve JSON `{"escolhidos":[{"id","motivo"}]}` com
   **até 12** (`ajuste.max_itens_rodada`). Validado: id que não veio na lista é descartado. Zero itens → rodada
   sem sala, relatório "nada novo".
-- **Sala do dia:** sala comum (§3.3), modo rodízio, **2 rodadas** (`ajuste.rodadas_diaria`), membros do modelo
-  de sala **"Rodada diária"** (editável): *Caçador de oportunidade* (acha o dinheiro no sinal), *Cético de mercado*
-  (quem paga? já existe?), *Pragmático de execução* (quanto custa, quanto demora, qual o teste com gente real).
-  Assuntos: os itens escolhidos (um assunto com a lista, cada item com fonte, título, resumo e motivo da triagem)
-  + as **ideias abertas do acervo** (estado ≠ morta, as 20 mais recentes ou fortes).
-- **Curador:** ao fim da sala, uma chamada `v4-pro` com raciocínio lê o fio, os itens e o acervo aberto e devolve
-  JSON `{"operacoes":[...]}` com **criar**, **reforcar**, **contestar**, **fundir** e **mudar_estado**, cada uma
-  com `motivo` e os `itens` que a sustentam. Validado: ideia inexistente, estado inválido ou fusão de uma ideia
-  nela mesma são descartados e registrados; JSON inválido → acervo intacto e a rodada marcada "curador falhou".
+- **Brainstorm do dia** (decidido em 29/11; substitui a sala única em rodízio, que cobria até 12 itens em 6
+  falas). Membros do modelo **"Rodada diária"** (editável): *Caçador de oportunidade* (acha o dinheiro no sinal),
+  *Cético de mercado* (quem paga? já existe?), *Pragmático de execução* (quanto custa, quanto demora, qual o
+  teste com gente real). Estados da rodada: `triando` → `divergindo` → `debatendo` → `convergindo` → `pronta`
+  (ou `vazia`, ou `falhou`). Quatro etapas:
+  1. **Divergir.** Os membros respondem **em paralelo e às cegas** (ninguém vê a resposta do outro, para o
+     primeiro não ancorar os demais). Cada um recebe os itens escolhidos, as ideias abertas do acervo (estado ≠
+     morta, as 20 mais fortes) e o contexto do dono, e devolve JSON `{"ideias":[{"titulo","descricao","itens":[ids]}]}`
+     com **até 5** ideias. Validado: item que não veio na lista é descartado, ideia sem título ou descrição também.
+     Membro que erra o formato duas vezes fica sem ideias naquele dia; se **todos** errarem, a rodada `falhou`.
+  2. **Agrupar e votar.** As candidatas são as ideias abertas do acervo (chave `i<id>`) mais as propostas novas
+     (chave `c<n>`). Proposta quase igual a uma candidata já existente (Jaccard acima de `ajuste.limite_eco`) é
+     fundida nela, somando autores e itens. Isso só pega repetição quase literal; o resto fica com o curador
+     (`fundir`). Depois cada membro vota, em paralelo, em **até 5** candidatas (JSON `{"votos":["c1","i7"]}`), e as
+     **5 mais votadas** (`ajuste.max_ideias_debate`) seguem para o debate. Empate: mais autores, depois ordem.
+     Se nenhum voto for legível, seguem as propostas novas com mais autores.
+  3. **Debater.** Cada ideia escolhida ganha **um fio próprio**: uma sala comum (§3.3), em rodízio,
+     **2 rodadas** (`ajuste.rodadas_diaria`), com os mesmos três membros. Os fios rodam **ao mesmo tempo**,
+     limitados por `ajuste.max_paralelo`. Assuntos de cada fio: a ideia em debate (com o histórico, se já está no
+     acervo) e os itens do dia que a sustentam. Fio cuja sala pausa por falha da IA é marcado `falhou` e fica
+     fora do resto; os outros seguem. Se todos falharem, a rodada `falhou`.
+  4. **Convergir.** Cada membro lê todos os fios e dá **nota de 0 a 10 a cada ideia debatida**, com uma frase de
+     motivo (JSON `{"notas":[{"ideia":"c1","nota":7,"motivo":"..."}]}`; nota inválida → vazia). As notas ficam
+     guardadas por membro, para a tela mostrar quem discordou de quem.
+  Tabelas: `rodada_fio` (rodada, chave, ideia do acervo ou nulo, título, votos, sala, estado) e `rodada_nota`
+  (rodada, chave, membro, nota, motivo). As candidatas do dia ficam em `rodada.candidatas`; as que não foram
+  debatidas não entram no acervo.
+- **Curador:** fecha a etapa 4. Uma chamada `v4-pro` com raciocínio lê os fios, as notas, as candidatas
+  debatidas, os itens e o acervo aberto e devolve JSON `{"operacoes":[...]}` com **criar**, **reforcar**,
+  **contestar**, **fundir** e **mudar_estado**, cada uma com `motivo` e os `itens` que a sustentam. Candidata
+  `c<n>` só entra no acervo por um `criar` do curador. Validado: ideia inexistente, estado inválido ou fusão de
+  uma ideia nela mesma são descartados e registrados; JSON inválido → acervo intacto e a rodada marcada
+  "curador falhou".
 - **Relatório da manhã:** texto curto (gerado pelo próprio curador no mesmo JSON, campo `relatorio`) + contagens:
   ideias que nasceram, ganharam força, foram contestadas e morreram, e as 3 do dia. Fica na página inicial e em
   `GET /api/rodadas/ultima` (mesmo token), para o sistema de fora repassar onde quiser.
@@ -360,7 +391,9 @@ prompt da triagem, dos membros da rodada e do curador, sempre como contexto (nã
 
 ### 10.5 Custo esperado e ordem
 
-Por dia: 1 triagem + 6 falas + 1 curador — centavos de dólar, mostrado por rodada. Ordem da fase 1:
+Por dia, com 3 membros e 5 ideias em debate: 1 triagem + 3 propostas + 3 votos + 30 falas (5 fios × 3 membros
+× 2 rodadas) + 3 notas + 1 curador = **41 chamadas**, contra 8 do desenho anterior. Continua em centavos de
+dólar, mostrado por rodada e por etapa. Ordem da fase 1:
 núcleo (Plano 1) → entrada + rodada + triagem + curador + acervo (Plano 2) → tela do acervo e resultado de teste
 (Plano 3) → deploy (Plano 4). Vitrine, modos de turno extra, biblioteca de personalidades e o resto da §7
 ficam para depois.

@@ -1,0 +1,15 @@
+# docker-compose.dev.yml — só para desenvolvimento local
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: contraponto
+      POSTGRES_PASSWORD: contraponto
+      POSTGRES_DB: contraponto
+    ports:
+      - "5433:5432"
+    volumes:
+      - contraponto-dev:/var/lib/postgresql/data
+      - ./dev/criar-banco-teste.sql:/docker-entrypoint-initdb.d/criar-banco-teste.sql:ro
+volumes:
+  contraponto-dev:

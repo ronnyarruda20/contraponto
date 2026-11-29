@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { lerConfig } from '../src/config.js';
+
+const base = {
+  DATABASE_URL: 'postgres://x',
+  DEEPSEEK_API_KEY: 'k',
+  SENHA_HASH_B64: Buffer.from('$2a$12$abc').toString('base64'),
+  SEGREDO_SESSAO: 'a'.repeat(32),
+};
+
+describe('lerConfig', () => {
+  it('lê tudo e aplica padrões', () => {
+    const c = lerConfig(base);
+    expect(c.senhaHash).toBe('$2a$12$abc');
+    expect(c.porta).toBe(3000);
+    expect(c.cookieSeguro).toBe(true);
+    expect(c.modelos).toEqual(['deepseek-flash', 'deepseek-v4-pro']);
+  });
+
+  it('acusa todas as variáveis que faltam de uma vez', () => {
+    expect(() => lerConfig({})).toThrow(/DATABASE_URL.*DEEPSEEK_API_KEY.*SENHA_HASH_B64.*SEGREDO_SESSAO/);
+  });
+
+  it('recusa segredo de sessão curto', () => {
+    expect(() => lerConfig({ ...base, SEGREDO_SESSAO: 'curto' })).toThrow(/32/);
+  });
+
+  it('COOKIE_SEGURO=0 desliga o Secure e MODELOS é lido em lista', () => {
+    const c = lerConfig({ ...base, COOKIE_SEGURO: '0', MODELOS: ' a , b ' });
+    expect(c.cookieSeguro).toBe(false);
+    expect(c.modelos).toEqual(['a', 'b']);
+  });
+});
