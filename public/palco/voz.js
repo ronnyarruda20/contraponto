@@ -12,7 +12,7 @@ const CHAVE = 'contraponto.som';
 export function criarVoz(aoMudar) {
   const ss = window.speechSynthesis;
   const disponivel = !!ss && typeof window.SpeechSynthesisUtterance === 'function';
-  let modo = 'desligado', vozes = { locais: [], online: [] }, soltar = null, precisaClique = false;
+  let modo = 'desligado', vozes = { locais: [], online: [] }, soltar = null, precisaClique = false, semResposta = false;
   try { const g = localStorage.getItem(CHAVE); if (g === 'local' || g === 'online') modo = g; } catch { /* sem armazenamento */ }
 
   // Na criação não se avisa ninguém: quem chamou ainda não tem o objeto em mãos.
@@ -21,11 +21,31 @@ export function criarVoz(aoMudar) {
   // O navegador só deixa tocar som depois de um clique na página.
   if (disponivel && modo !== 'desligado') {
     precisaClique = true;
-    document.addEventListener('click', () => { precisaClique = false; aoMudar?.(); }, { once: true });
+    document.addEventListener('click', () => { precisaClique = false; destravar('a', 0.01); aoMudar?.(); }, { once: true });
   }
 
   const modos = () => ['desligado', 'local', ...(vozes.online.length ? ['online'] : [])];
   const conjunto = () => (modo === 'online' && vozes.online.length ? vozes.online : vozes.locais);
+
+  // No iPhone (e em qualquer navegador sobre o WebKit) a primeira fala TEM de sair de dentro do próprio
+  // toque: fala pedida depois, por um relógio, é descartada em silêncio. Por isso o clique que liga o som já
+  // fala uma frase curta, que destrava as seguintes e serve de confirmação para quem está ouvindo.
+  // Se em 3 s o navegador não começar nem terminar a fala, avisamos no botão em vez de ficar mudo sem motivo.
+  function destravar(texto, volume) {
+    if (!disponivel) return;
+    const u = new SpeechSynthesisUtterance(texto);
+    const lista = conjunto();
+    u.lang = 'pt-BR';
+    if (lista.length) u.voice = lista[0];
+    u.volume = volume;
+    let respondeu = false;
+    const ok = () => { respondeu = true; if (semResposta) { semResposta = false; aoMudar?.(); } };
+    u.onstart = ok;
+    u.onend = ok;
+    u.onerror = (e) => { respondeu = true; if (e.error === 'not-allowed') { precisaClique = true; aoMudar?.(); } };
+    ss.speak(u);
+    setTimeout(() => { if (!respondeu && modo !== 'desligado') { semResposta = true; aoMudar?.(); } }, 3000);
+  }
 
   function calar() {
     if (!disponivel) return;
@@ -43,7 +63,8 @@ export function criarVoz(aoMudar) {
       modo = lista[(lista.indexOf(modo) + 1) % lista.length] || 'desligado';
       precisaClique = false;
       try { localStorage.setItem(CHAVE, modo); } catch { /* vale só nesta visita */ }
-      if (modo === 'desligado') calar();
+      semResposta = false;
+      if (modo === 'desligado') calar(); else destravar('Som ligado.', 1);
       aoMudar?.();
     },
     // Fala o texto com a voz do membro de índice `i` (-1 = narrador). A promessa cumpre quando termina.
@@ -80,6 +101,7 @@ export function criarVoz(aoMudar) {
       if (modo === 'desligado') return { rotulo: 'som desligado', detalhe: 'Clique para as falas serem lidas em voz alta pelo navegador. Não custa nada.' };
       const nomes = conjunto().slice(0, 3).map((v) => v.name.replace(/^Microsoft\s+|\s+Online \(Natural\).*$/g, '')).join(', ') || 'voz padrão do sistema';
       if (precisaClique) return { rotulo: 'clique para ligar o som', detalhe: 'O navegador só toca som depois de um clique na página.' };
+      if (semResposta) return { rotulo: 'sem som neste navegador', detalhe: 'O navegador aceitou o pedido mas não tocou a voz. No iPhone, abra pelo Safari, aumente o volume e confira a chave de silencioso.' };
       return modo === 'online'
         ? { rotulo: 'som: voz neural · ' + nomes, detalhe: 'Vozes neurais do navegador. O texto das falas é enviado ao serviço de voz do fabricante do navegador.' }
         : { rotulo: 'som: voz local · ' + nomes, detalhe: 'Vozes instaladas neste computador. O texto não sai da máquina.' };

@@ -114,7 +114,7 @@ function desenharSom() {
   botaoSom.textContent = d.rotulo;
   botaoSom.title = d.detalhe;
   botaoSom.setAttribute('aria-pressed', String(voz.ligada));
-  botaoSom.classList.toggle('pede-clique', d.rotulo.startsWith('clique'));
+  botaoSom.classList.toggle('pede-clique', d.rotulo.startsWith('clique') || d.rotulo.startsWith('sem som'));
   botaoSom.disabled = !voz.disponivel;
 }
 const voz = criarVoz(desenharSom);
