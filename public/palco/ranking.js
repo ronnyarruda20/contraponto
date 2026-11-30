@@ -44,7 +44,9 @@ export function estadoDoRanking(r, { detalhe = false } = {}) {
   const falha = detalhe && r.ultimaFalha?.motivo ? ': ' + r.ultimaFalha.motivo : '';
   if (r.gerando) partes.push('ranqueando agora…');
   else if (r.parado) partes.push('o ranking parou depois de duas falhas seguidas' + falha);
-  else if (r.pendente) partes.push('pedido feito: sai quando a rodada e a fila pararem');
+  // `pendente` também fica true quando o pedido veio da fila e só espera o intervalo entre rankings: ninguém
+  // clicou em nada. Por isso o texto é neutro; o "pedido feito" é de quem apertou o botão, na página do Acervo.
+  else if (r.pendente) partes.push('novo ranking a caminho' + (r.motivoEspera ? ': ' + r.motivoEspera : ''));
   if (detalhe && !r.parado && r.ultimaFalha?.em) partes.push('a última tentativa falhou em ' + quandoGerado(r.ultimaFalha.em) + falha);
   if (r.estado === 'pronto' && r.geradoEm) {
     partes.push('ranqueado em ' + quandoGerado(r.geradoEm) + (r.origem ? ' · ' + (ORIGENS[r.origem] ?? r.origem) : '') + (detalhe && r.custoUsd != null ? ' · ' + custoTexto(r.custoUsd) : ''));

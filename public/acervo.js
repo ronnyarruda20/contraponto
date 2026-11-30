@@ -286,8 +286,8 @@ function desenharRanking() {
   secao.hidden = !rankingExiste;
   if (!rankingExiste) return;
   const estado = ranking ? estadoDoRanking(ranking, { detalhe: true }) : 'Não consegui ler o ranking.';
-  const esperando = pedidoFeito && !(ranking?.gerando || ranking?.pendente);
-  $('#ranking-estado').textContent = avisoRanking || (esperando ? 'pedido feito · ' + estado : estado);
+  // "pedido feito" só para o pedido que saiu do botão desta página.
+  $('#ranking-estado').textContent = avisoRanking || (pedidoFeito ? 'pedido feito · ' + estado : estado);
   // Parado, o pedido pendente não anda sozinho: o botão é justamente o que reabre.
   $('#ranquear').disabled = pedidoFeito || !!(ranking?.gerando || (ranking?.pendente && !ranking?.parado));
   $('#ranking-estado').classList.toggle('erro', !avisoRanking && !!ranking?.parado && !ranking?.gerando);

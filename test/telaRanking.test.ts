@@ -49,7 +49,9 @@ describe('ranking: textos da tela', () => {
     expect(estadoDoRanking(null)).toBeNull();
     expect(estadoDoRanking(base)).toBe('ranqueado em 30/11 01:33 · depois da rodada diária');
     expect(estadoDoRanking({ ...base, gerando: true })).toBe('ranqueando agora… · ranqueado em 30/11 01:33 · depois da rodada diária');
-    expect(estadoDoRanking({ ...base, pendente: true, origem: 'outra' })).toBe('pedido feito: sai quando a rodada e a fila pararem · ranqueado em 30/11 01:33 · outra');
+    // pendente sem clique de ninguém (pedido da fila esperando o intervalo): texto neutro, com o motivo se vier
+    expect(estadoDoRanking({ ...base, pendente: true, origem: 'outra' })).toBe('novo ranking a caminho · ranqueado em 30/11 01:33 · outra');
+    expect(estadoDoRanking({ ...base, pendente: true, motivoEspera: 'espera o intervalo de 60 min entre rankings pedidos pela fila' })).toBe('novo ranking a caminho: espera o intervalo de 60 min entre rankings pedidos pela fila · ranqueado em 30/11 01:33 · depois da rodada diária');
     const vazio = { ...base, estado: 'vazio', geradoEm: null, origem: null };
     expect(estadoDoRanking(vazio)).toBe('Ainda não há ranking: ele sai depois da próxima rodada diária.');
     expect(estadoDoRanking({ ...vazio, gerando: true })).toBe('ranqueando agora…');
