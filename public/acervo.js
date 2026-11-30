@@ -172,6 +172,9 @@ async function abrir(id) {
   secaoTriagem.dataset.morta = i.estado === 'morta' ? '1' : '0';
   p.append(secaoTriagem);
   desenharTriagemNoPainel();
+  // Tela estreita: o painel fica empilhado depois do ranking e do grafo. Sem rolar até ele, o toque parece não fazer nada.
+  const caixa = p.getBoundingClientRect();
+  if (caixa.top >= innerHeight || caixa.bottom <= 0) p.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   if (i.teste) {
     const t = el('div', 'teste');
