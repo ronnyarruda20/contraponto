@@ -280,16 +280,19 @@ async function tocarReprises(ctl) {
       try { await tocarTriagem(ideia, ctl, true); } catch { await ctl.dormir(5_000); }
       continue;
     }
-    const gravadas = filaDeReprise(salas), prontas = triagensProntas(triagens).slice(0, MAX_REPRISES);
-    if (!gravadas.length && !prontas.length && !fila) $('#vazio').textContent = 'Nenhuma sala gravada ainda. A tela começa sozinha quando houver a primeira.';
-    if (!gravadas.length && !prontas.length) { await ctl.dormir(10_000); continue; }
-    for (let k = 0; k < Math.max(gravadas.length, prontas.length); k++) {
+    // As triagens são lidas de novo a cada volta do laço: a primeira leitura da rota chega depois de a
+    // reprise começar, e uma lista tirada só no início deixaria a passada inteira (até dez salas) sem triagem.
+    const gravadas = filaDeReprise(salas), prontasAgora = () => triagensProntas(triagens).slice(0, MAX_REPRISES);
+    if (!gravadas.length && !prontasAgora().length && !fila) $('#vazio').textContent = 'Nenhuma sala gravada ainda. A tela começa sozinha quando houver a primeira.';
+    if (!gravadas.length && !prontasAgora().length) { await ctl.dormir(10_000); continue; }
+    for (let k = 0; k < Math.max(gravadas.length, prontasAgora().length); k++) {
       if (ctl.cancelada) return;
       if (triagemNova) break;
       if (gravadas[k] != null) try { await tocarSala(gravadas[k], ctl); } catch { await ctl.dormir(5_000); }
       if (ctl.cancelada) return;
       if (triagemNova) break;
-      if (prontas[k]) try { await tocarTriagem(prontas[k], ctl, false); } catch { await ctl.dormir(5_000); }
+      const triada = prontasAgora()[k];
+      if (triada) try { await tocarTriagem(triada, ctl, false); } catch { await ctl.dormir(5_000); }
     }
   }
 }
