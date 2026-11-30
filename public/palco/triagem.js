@@ -1,0 +1,89 @@
+// Segunda triagem (contrato de GET /api/triagem2): 20 perfis avaliam, em separado, cada ideia acima do corte
+// do ranking. Aqui ficam a leitura e os textos; quem desenha é a página do Acervo. Só lê.
+// Objeção e "o que mudaria" são texto de IA: quem desenha usa textContent.
+
+const VEREDITOS = { barra: 'barra', ressalva: 'ressalva', avanca: 'avança' };
+const ORDEM = { barra: 0, ressalva: 1, avanca: 2 };
+
+export const vereditoTexto = (v) => VEREDITOS[v] ?? 'sem resposta';
+
+// Marca curta para a linha do ranking. null = nada a mostrar (ideia nunca triada).
+export function marcaDaTriagem(t) {
+  if (!t) return null;
+  if (t.estado === 'gerando') return { texto: 'avaliando', classe: 'andando' };
+  if (t.estado === 'falhou') return { texto: 'avaliação falhou', classe: 'falhou' };
+  const responderam = (t.avancam ?? 0) + (t.ressalvas ?? 0) + (t.barram ?? 0);
+  const total = responderam + (t.semResposta ?? 0);
+  // Barrada sem ninguém ter barrado de fato: menos de 10 perfis responderam no formato.
+  if (t.resultado === 'barrada' && responderam < 10) return { texto: `barrada · só ${responderam} de ${total} responderam`, classe: 'barrada' };
+  if (t.resultado === 'barrada') return { texto: `barrada · ${t.barram ?? 0} ${t.barram === 1 ? 'barra' : 'barram'}`, classe: 'barrada' };
+  return { texto: `passou · ${(t.avancam ?? 0) + (t.ressalvas ?? 0)} de ${total}`, classe: 'passou' };
+}
+
+// "3 avançam · 2 ressalvas · 1 barra", omitindo o que é zero.
+export function contagemTexto(c) {
+  if (!c) return '';
+  const partes = [];
+  if (c.barram) partes.push(`${c.barram} ${c.barram === 1 ? 'barra' : 'barram'}`);
+  if (c.ressalvas) partes.push(`${c.ressalvas} ${c.ressalvas === 1 ? 'ressalva' : 'ressalvas'}`);
+  if (c.avancam) partes.push(`${c.avancam} ${c.avancam === 1 ? 'avança' : 'avançam'}`);
+  if (c.semResposta) partes.push(`${c.semResposta} sem resposta`);
+  return partes.join(' · ');
+}
+
+// Os votos de uma triagem pronta, agrupados na ordem dos grupos. Dentro do grupo, quem barra vem primeiro,
+// depois as ressalvas, depois quem avança; sem resposta por último. É o que o dono mais quer ler: quem barrou.
+export function votosPorGrupo(triagem, grupos, perfis) {
+  if (!triagem?.votos?.length) return [];
+  const perfilDe = new Map((perfis ?? []).map((p) => [p.chave, p]));
+  const contagemDe = new Map((triagem.porGrupo ?? []).map((g) => [g.grupo, g]));
+  const chaves = [...(grupos ?? []).map((g) => g.chave)];
+  for (const v of triagem.votos) if (!chaves.includes(v.grupo)) chaves.push(v.grupo);
+  return chaves.map((chave) => {
+    const votos = triagem.votos
+      .map((v, i) => ({ ...v, i }))
+      .filter((v) => v.grupo === chave)
+      .sort((a, b) => (ORDEM[a.veredito] ?? 3) - (ORDEM[b.veredito] ?? 3) || a.i - b.i)
+      .map((v) => ({ nome: perfilDe.get(v.perfil)?.nome ?? v.perfil, julga: perfilDe.get(v.perfil)?.julga ?? '', veredito: v.veredito ?? null, nota: v.nota ?? null, objecao: v.objecao ?? '', mudaria: v.mudaria ?? '' }));
+    return { chave, nome: (grupos ?? []).find((g) => g.chave === chave)?.nome ?? chave, contagem: contagemDe.get(chave) ?? null, votos };
+  }).filter((g) => g.votos.length);
+}
+
+// Uma linha sobre a triagem como um todo, para o topo da lista: parada, avaliando, ligada ou só por pedido.
+export function estadoDaTriagem(r) {
+  if (!r) return null;
+  const corte = `ideias com mais de ${r.corte ?? 50} pontos`;
+  if (r.parado) return { texto: 'Segunda triagem parou depois de duas falhas seguidas' + (r.ultimaFalha?.motivo ? ': ' + r.ultimaFalha.motivo : '') + '. Peça a avaliação de uma ideia para tentar de novo.', alerta: true };
+  if (r.gerando) return { texto: 'Segunda triagem: os 20 perfis estão avaliando agora…', alerta: false };
+  if (r.pedidoManual != null) return { texto: 'Segunda triagem: pedido feito' + (r.motivoEspera ? ', esperando: ' + r.motivoEspera + '.' : ', sai quando a rodada, a fila e o ranking pararem.'), alerta: false };
+  if (r.motivoEspera) return { texto: `Segunda triagem esperando: ${r.motivoEspera}.`, alerta: /teto do dia atingido|sem preço/i.test(r.motivoEspera) };
+  return { texto: r.ligada ? `Segunda triagem ligada: 20 perfis avaliam as ${corte}.` : `Segunda triagem automática desligada: os 20 perfis só avaliam a pedido (${corte}).`, alerta: false };
+}
+
+// O que aconteceu com um pedido de avaliar uma ideia. Como no ranking, o servidor não gera na hora.
+// idAntes = id da triagem que a ideia tinha quando o pedido foi feito (null se nenhuma).
+// O pedido atendido se reconhece pela triagem de id novo: `pedidoManual` já volta a null quando ela nasce.
+// Se `pedidoManual` some sem triagem nova (a ideia morreu antes da vez dela), o pedido não foi atendido.
+export function andamentoDaTriagem(idAntes, ideiaId, r, viuAndamento) {
+  if (!r) return 'esperando';
+  const t = r.ideias?.find((i) => i.ideiaId === ideiaId)?.triagem ?? null;
+  if (t && t.id !== idAntes) {
+    if (t.estado === 'pronta') return 'cumprido';
+    if (t.estado === 'falhou') return 'falhou';
+    return 'esperando';
+  }
+  if (r.pedidoManual === ideiaId) return 'esperando';
+  return viuAndamento ? 'nao_atendido' : 'esperando';
+}
+
+// existe = false quando a rota ainda não está no servidor (404): quem chama esconde tudo e tenta depois.
+export async function lerTriagem() {
+  try {
+    const r = await fetch('/api/triagem2', { headers: { accept: 'application/json' } });
+    if (r.status === 404) return { existe: false, dados: null };
+    if (!r.ok || r.redirected) return { existe: true, dados: null };
+    return { existe: true, dados: await r.json() };
+  } catch {
+    return { existe: true, dados: null };
+  }
+}

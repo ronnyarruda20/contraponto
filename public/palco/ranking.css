@@ -75,3 +75,30 @@
 .rk-top .rk-pontos { grid-column: 4; grid-row: 1; }
 .rk-top .rk-titulo { grid-column: 2; grid-row: 1; }
 .rk-top li:first-child .rk-pos { color: #FFB547; }
+
+/* ---- Segunda triagem (prefixo tr-): marca na linha do ranking e votos por grupo no painel da ideia. */
+.rk-selos { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+.tr-selo { padding: 0 8px; border-radius: 999px; font-size: 11px; white-space: nowrap; border: 1px solid currentColor; color: var(--mudo); }
+.tr-selo.passou { color: #3EE68B; }
+.tr-selo.barrada, .tr-selo.falhou { color: #FF4D6D; }
+.tr-selo.andando { color: #FFB547; }
+.tr-secao { display: grid; gap: 8px; padding: 12px 14px; border-radius: 14px; background: rgba(0,0,0,.22); }
+.tr-secao[hidden] { display: none; }
+.tr-secao h3 { margin: 0; }
+.tr-secao p { margin: 0; }
+.tr-resultado { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.tr-secao .botao-fantasma { justify-self: start; }
+.tr-grupo { border-top: 1px solid var(--linha); padding-top: 8px; }
+.tr-grupo summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; justify-content: space-between; font-weight: 500; }
+.tr-grupo[open] summary { margin-bottom: 8px; }
+.tr-voto { display: grid; gap: 4px; padding: 8px 10px; margin-top: 6px; border-radius: 10px; background: rgba(255,255,255,.035); border-left: 3px solid var(--mudo); font-size: 14px; line-height: 1.4; }
+.tr-voto.barra { border-left-color: #FF4D6D; }
+.tr-voto.ressalva { border-left-color: #FFB547; }
+.tr-voto.avanca { border-left-color: #3EE68B; }
+.tr-voto-topo { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.tr-voto-topo strong { font-weight: 500; }
+.tr-veredito { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.tr-voto.barra .tr-veredito { color: #FF4D6D; }
+.tr-voto.ressalva .tr-veredito { color: #FFB547; }
+.tr-voto.avanca .tr-veredito { color: #3EE68B; }
+.tr-mudaria { color: var(--mudo); font-size: 13px; }

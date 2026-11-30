@@ -1,0 +1,129 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Sql } from '../src/db/conexao.js';
+import { appDeTeste } from './ajuda/app.js';
+import { bancoDeTeste } from './ajuda/banco.js';
+// @ts-expect-error módulo de navegador, sem tipos
+import { andamentoDaTriagem, contagemTexto, estadoDaTriagem, marcaDaTriagem, vereditoTexto, votosPorGrupo } from '../public/palco/triagem.js';
+
+const pronta = { id: 3, estado: 'pronta', resultado: 'passou', media: 6.4, avancam: 9, ressalvas: 7, barram: 4, semResposta: 0 };
+const base = { ligada: false, corte: 50, gerando: false, pedidoManual: null, parado: false, ultimaFalha: null, perfis: [], grupos: [], ideias: [] };
+
+describe('segunda triagem: textos da tela', () => {
+  it('marca da linha: passou com quantos não barram, barrada com quantos barram, avaliando, falha e nada', () => {
+    expect(marcaDaTriagem(null)).toBeNull();
+    expect(marcaDaTriagem(pronta)).toEqual({ texto: 'passou · 16 de 20', classe: 'passou' });
+    expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', avancam: 8, ressalvas: 6, barram: 6 })).toEqual({ texto: 'barrada · 6 barram', classe: 'barrada' });
+    expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', barram: 1 })).toEqual({ texto: 'barrada · 1 barra', classe: 'barrada' });
+    expect(marcaDaTriagem({ id: 4, estado: 'gerando', resultado: null, avancam: null })).toEqual({ texto: 'avaliando', classe: 'andando' });
+    expect(marcaDaTriagem({ id: 4, estado: 'falhou', motivo: 'x' })).toEqual({ texto: 'avaliação falhou', classe: 'falhou' });
+    // barrada por falta de resposta, e não porque alguém barrou
+    expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', avancam: 5, ressalvas: 2, barram: 1, semResposta: 12 })).toEqual({ texto: 'barrada · só 8 de 20 responderam', classe: 'barrada' });
+    // quem não respondeu entra no total: passou com 12 de 20, e não de 16
+    expect(marcaDaTriagem({ ...pronta, avancam: 7, ressalvas: 5, barram: 4, semResposta: 4 })).toEqual({ texto: 'passou · 12 de 20', classe: 'passou' });
+  });
+
+  it('contagem: quem barra primeiro, singular e plural, sem o que é zero', () => {
+    expect(contagemTexto({ avancam: 3, ressalvas: 2, barram: 1, semResposta: 0 })).toBe('1 barra · 2 ressalvas · 3 avançam');
+    expect(contagemTexto({ avancam: 1, ressalvas: 1, barram: 2, semResposta: 1 })).toBe('2 barram · 1 ressalva · 1 avança · 1 sem resposta');
+    expect(contagemTexto({ avancam: 0, ressalvas: 0, barram: 0, semResposta: 0 })).toBe('');
+    expect(contagemTexto(null)).toBe('');
+  });
+
+  it('veredito por extenso', () => {
+    expect([vereditoTexto('avanca'), vereditoTexto('ressalva'), vereditoTexto('barra'), vereditoTexto(null)]).toEqual(['avança', 'ressalva', 'barra', 'sem resposta']);
+  });
+
+  it('votos por grupo: na ordem dos grupos, com quem barra primeiro e o nome do perfil', () => {
+    const grupos = [{ chave: 'compradores', nome: 'Quem compraria' }, { chave: 'contestam', nome: 'Quem contesta' }];
+    const perfis = [
+      { chave: 'dono', grupo: 'compradores', nome: 'Dono sem tempo', julga: 'se compraria' }, { chave: 'gerente', grupo: 'compradores', nome: 'Gerente' },
+      { chave: 'cetico', grupo: 'contestam', nome: 'Cético de mercado' },
+    ];
+    const triagem = {
+      ...pronta,
+      porGrupo: [{ grupo: 'compradores', avancam: 1, ressalvas: 0, barram: 1, semResposta: 0 }],
+      votos: [
+        { perfil: 'dono', grupo: 'compradores', veredito: 'avanca', nota: 7, objecao: 'a', mudaria: 'b' },
+        { perfil: 'gerente', grupo: 'compradores', veredito: 'barra', nota: 3, objecao: 'c', mudaria: 'd' },
+        { perfil: 'cetico', grupo: 'contestam', veredito: null, nota: null, objecao: null, mudaria: null },
+        { perfil: 'fantasma', grupo: 'contestam', veredito: 'ressalva', nota: 5, objecao: 'e', mudaria: 'f' },
+      ],
+    };
+    const g = votosPorGrupo(triagem, grupos, perfis);
+    expect(g.map((x: { nome: string }) => x.nome)).toEqual(['Quem compraria', 'Quem contesta']);
+    expect(g[0].votos.map((v: { nome: string }) => v.nome)).toEqual(['Gerente', 'Dono sem tempo']);
+    expect(g[0].votos[1]).toEqual({ nome: 'Dono sem tempo', julga: 'se compraria', veredito: 'avanca', nota: 7, objecao: 'a', mudaria: 'b' });
+    expect(g[0].contagem).toMatchObject({ barram: 1, avancam: 1 });
+    // perfil que não veio na lista aparece pela chave; sem resposta vai por último, sem texto nulo
+    expect(g[1].votos).toEqual([
+      { nome: 'fantasma', julga: '', veredito: 'ressalva', nota: 5, objecao: 'e', mudaria: 'f' },
+      { nome: 'Cético de mercado', julga: '', veredito: null, nota: null, objecao: '', mudaria: '' },
+    ]);
+    expect(g[1].contagem).toBeNull();
+    expect(votosPorGrupo(null, grupos, perfis)).toEqual([]);
+    expect(votosPorGrupo({ ...pronta, votos: [] }, grupos, perfis)).toEqual([]);
+  });
+
+  it('estado geral: desligada, ligada, avaliando, pedido feito e parada', () => {
+    expect(estadoDaTriagem(null)).toBeNull();
+    expect(estadoDaTriagem(base)).toEqual({ texto: 'Segunda triagem automática desligada: os 20 perfis só avaliam a pedido (ideias com mais de 50 pontos).', alerta: false });
+    expect(estadoDaTriagem({ ...base, ligada: true, corte: 60 })).toEqual({ texto: 'Segunda triagem ligada: 20 perfis avaliam as ideias com mais de 60 pontos.', alerta: false });
+    expect(estadoDaTriagem({ ...base, gerando: true })!.texto).toBe('Segunda triagem: os 20 perfis estão avaliando agora…');
+    expect(estadoDaTriagem({ ...base, pedidoManual: 7 })!.texto).toBe('Segunda triagem: pedido feito, sai quando a rodada, a fila e o ranking pararem.');
+    expect(estadoDaTriagem({ ...base, pedidoManual: 7, motivoEspera: 'ranking sendo gerado' })!.texto).toBe('Segunda triagem: pedido feito, esperando: ranking sendo gerado.');
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'as avaliações automáticas esperam a rodada de hoje' })).toEqual({ texto: 'Segunda triagem esperando: as avaliações automáticas esperam a rodada de hoje.', alerta: false });
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'parte da triagem no teto do dia já usada' })!.alerta).toBe(false);
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'teto do dia atingido' })!.alerta).toBe(true);
+    expect(estadoDaTriagem({ ...base, ligada: true, motivoEspera: 'sem preço cadastrado para deepseek-flash' })!.alerta).toBe(true);
+    expect(estadoDaTriagem({ ...base, parado: true, ultimaFalha: { em: 'x', motivo: 'menos de 10 responderam' } }))
+      .toEqual({ texto: 'Segunda triagem parou depois de duas falhas seguidas: menos de 10 responderam. Peça a avaliação de uma ideia para tentar de novo.', alerta: true });
+  });
+
+  it('pedido de avaliar: espera, cumpre com triagem nova pronta, falha com triagem nova falha ou andamento que acaba sem nada', () => {
+    const com = (triagem: unknown, extra = {}) => ({ ...base, ...extra, ideias: [{ ideiaId: 7, triagem }] });
+    expect(andamentoDaTriagem(3, 7, null, false)).toBe('esperando');
+    // logo depois do clique: a triagem ainda é a antiga e o servidor não marcou nada
+    expect(andamentoDaTriagem(3, 7, com(pronta), false)).toBe('esperando');
+    expect(andamentoDaTriagem(3, 7, com(pronta, { pedidoManual: 7 }), true)).toBe('esperando');
+    // durante a geração o pedidoManual já voltou a null: o que vale é a triagem de id novo
+    expect(andamentoDaTriagem(3, 7, com({ id: 4, estado: 'gerando' }, { gerando: true, pedidoManual: null }), true)).toBe('esperando');
+    expect(andamentoDaTriagem(3, 7, com({ ...pronta, id: 4 }), true)).toBe('cumprido');
+    expect(andamentoDaTriagem(3, 7, com({ id: 4, estado: 'falhou', motivo: 'x' }), true)).toBe('falhou');
+    // o pedido sumiu sem triagem nova: a ideia morreu antes da vez dela
+    expect(andamentoDaTriagem(3, 7, com(pronta), true)).toBe('nao_atendido');
+    // outra ideia sendo avaliada não segura o pedido desta
+    expect(andamentoDaTriagem(3, 7, com(pronta, { gerando: true }), true)).toBe('nao_atendido');
+    // primeira avaliação da ideia
+    expect(andamentoDaTriagem(null, 7, com(null, { pedidoManual: 7 }), true)).toBe('esperando');
+    expect(andamentoDaTriagem(null, 7, com({ ...pronta, id: 1 }), false)).toBe('cumprido');
+    // ideia que nem está na lista (abaixo do corte, nunca triada)
+    expect(andamentoDaTriagem(null, 99, base, false)).toBe('esperando');
+    expect(andamentoDaTriagem(null, 99, base, true)).toBe('nao_atendido');
+  });
+});
+
+describe('segunda triagem: página do Acervo', () => {
+  let sql: Sql;
+  let t: Awaited<ReturnType<typeof appDeTeste>>;
+  beforeAll(async () => { sql = await bancoDeTeste(); t = await appDeTeste(sql); });
+  afterAll(() => sql.end());
+
+  it('a página traz a linha de estado da triagem, escondida, junto do ranking', async () => {
+    const p = await (await t.app.request('/acervo', t.comSessao())).text();
+    expect(p).toContain('<p class="mono mudo" id="triagem-estado" role="status" aria-live="polite" hidden></p>');
+    expect(p.indexOf('id="ranking-estado"')).toBeLessThan(p.indexOf('id="triagem-estado"'));
+    expect(p.indexOf('id="triagem-estado"')).toBeLessThan(p.indexOf('id="grafo"'));
+  });
+
+  it('o módulo só lê; quem pede a avaliação é a página do Acervo, e os textos dos perfis vão por textContent', async () => {
+    const modulo = await (await t.app.request('/palco/triagem.js')).text();
+    expect(modulo).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+    expect(modulo).not.toMatch(/method:\s*'POST'/);
+    const acervo = await (await t.app.request('/acervo.js')).text();
+    expect(acervo).toContain("fetch('/api/triagem2/refazer', { method: 'POST'");
+    expect(acervo).toContain('JSON.stringify({ ideiaId })');
+    expect(acervo).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+    const css = await (await t.app.request('/palco/ranking.css')).text();
+    expect(css).toContain('.tr-voto.barra');
+  });
+});
