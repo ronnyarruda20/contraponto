@@ -138,6 +138,16 @@ legend { font-weight: 500; margin-bottom: 6px; }
 .monitor-ok { background: #3EE68B; box-shadow: 0 0 8px #3EE68B; }
 .monitor-falha { background: #FF4D6D; box-shadow: 0 0 8px #FF4D6D; }
 .monitor-erro { color: #FF4D6D; }
+/* Plano 12: radar (o que aconteceu com cada item que chegou). Reusa a casca e a tabela do monitor. */
+.radar-escolhido { --cor: #3EE68B; } .radar-descartado { --cor: #9A93B8; } .radar-aguardando { --cor: #5BC8F5; } .radar-fora { --cor: #FFB547; }
+.radar-cartao { padding: 14px 16px; display: grid; gap: 6px; align-content: start; border-left: 3px solid var(--cor); }
+.radar-cartao.ativo { background: var(--vidro-forte); border-color: var(--cor); }
+.radar-filtros { padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.radar-filtros label { flex: 1 1 160px; color: var(--mudo); font-size: 13px; }
+.radar-selo { white-space: nowrap; color: var(--cor); }
+.radar-titulo a { border-bottom: 1px solid var(--linha); }
+.radar-titulo p { margin: 4px 0 0; font-size: 13px; }
+.radar-paginas { display: flex; gap: 14px; align-items: center; justify-content: center; }
 @media (max-width: 900px) { .monitor { padding: 0 16px 40px; } .monitor-valor { font-size: 22px; } }
 .monitor-bloco[hidden] { display: none; }
 #monitor-sem-contato:empty { min-height: 0; margin: 0; padding: 0; }

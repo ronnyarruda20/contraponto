@@ -109,6 +109,11 @@ export function criarRodadas(dep: {
       WHERE recebido_em > coalesce((SELECT max(criada_em) FROM rodada WHERE id <> ${id} AND estado <> 'falhou'), '-infinity'::timestamptz)
       ORDER BY coalesce(publicado_em, recebido_em) DESC LIMIT ${MAX_ITENS_TRIAGEM}`;
     await marcar(id, { itens_considerados: itens.length });
+    // O que esta rodada leu, item a item (a página /radar mostra). Nova tentativa do mesmo dia refaz a lista.
+    await sql.begin(async (tx) => {
+      await tx`DELETE FROM rodada_item WHERE rodada_id = ${id}`;
+      if (itens.length) await tx`INSERT INTO rodada_item (rodada_id, item_externo_id) SELECT ${id}, x FROM unnest(${itens.map((i) => String(i.id))}::bigint[]) x ON CONFLICT DO NOTHING`;
+    });
     if (!itens.length) return encerrarVazia(id, 'Nada novo desde a última rodada.');
 
     const ajustes = await lerAjustesRodada(sql);

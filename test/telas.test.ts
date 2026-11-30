@@ -49,7 +49,7 @@ describe('página inicial', () => {
     expect(p).not.toContain('<script>alert(1)');
     expect(p).toContain(`<a href="/acervo?ideia=${ideia}">Ideia &lt;b&gt;forte&lt;/b&gt;</a>`);
     expect(p).toContain('+2 nasceram');
-    expect(p).toContain('1 de 40 itens · 2 fios');
+    expect(p).toContain('1 de 40 itens</a> · 2 fios');
     expect(p).toContain('US$ 0,0020');
     expect(p).toContain(`<a href="/salas/${salaId}">Lembrete &lt;i&gt;por&lt;/i&gt; WhatsApp</a>`);
     expect(p).toContain('3 votos · ok');

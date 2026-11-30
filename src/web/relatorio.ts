@@ -55,7 +55,7 @@ export function cartaoRodadas(rodadas: ResumoRodada[]): Html {
   return html`<section class="vidro relatorio">
   <header class="relatorio-topo">
     <span class="mono mudo">RELATÓRIO DA MANHÃ · ${data(u.dia)}</span>
-    <span class="mono mudo">${ESTADO[u.estado]} · ${u.itensTriados} de ${u.itensConsiderados} itens · ${plural(u.fios.length, 'fio')} · ${dinheiro(u.custoUsd)}</span>
+    <span class="mono mudo">${ESTADO[u.estado]} · <a href="/radar?rodada=${u.id}" title="Ver no Radar o que esta rodada leu">${u.itensTriados} de ${u.itensConsiderados} itens</a> · ${plural(u.fios.length, 'fio')} · ${dinheiro(u.custoUsd)}</span>
   </header>
   ${u.estado === 'falhou' ? html`<p class="erro">${u.motivo ?? 'falhou sem motivo registrado'}</p>` : ''}
   ${r ? html`<p class="relatorio-texto">${r.texto}</p>` : ''}

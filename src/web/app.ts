@@ -7,6 +7,7 @@ import type { Sql } from '../db/conexao.js';
 import { grafoAcervo, lerAjustesRodada, lerIdeia, registrarResultadoTeste, type Efeito } from '../db/acervo.js';
 import { lerDiagnostico } from '../db/diagnostico.js';
 import { lerMonitor } from '../db/monitor.js';
+import { filtroDaConsulta, lerRadar } from '../db/radar.js';
 import { gravarPreco, listarPrecos, validarPreco } from '../db/precos.js';
 import * as repo from '../db/repositorio.js';
 import { resumoRodadas } from '../db/rodadas.js';
@@ -26,6 +27,7 @@ import { MEMBROS_PADRAO, paginaEntrar, paginaInicio, paginaSala } from './pagina
 import { paginaAcervo, paginaAjustes } from './paginasAcervo.js';
 import { paginaAoVivo } from './paginaAoVivo.js';
 import { paginaMonitor } from './paginaMonitor.js';
+import { paginaRadar } from './paginaRadar.js';
 import { exigirToken } from './token.js';
 import { validarSala } from './validarSala.js';
 
@@ -134,6 +136,13 @@ export function criarApp(dep: {
   app.get('/acervo', (c) => c.html(paginaAcervo()));
   app.get('/api/acervo', async (c) => c.json(await grafoAcervo(sql)));
   app.get('/monitor', (c) => c.html(paginaMonitor()));
+  // Radar: o que aconteceu com cada item que chegou de fora. Página pronta no servidor, filtros pela query.
+  app.get('/radar', async (c) => {
+    const f = filtroDaConsulta(c.req.query());
+    const r = await lerRadar(sql, f);
+    return c.html(paginaRadar(r, { ...f, pagina: r.pagina }));
+  });
+  app.get('/api/radar', async (c) => c.json(await lerRadar(sql, filtroDaConsulta(c.req.query()))));
   app.get('/ao-vivo', (c) => c.html(paginaAoVivo()));
   app.get('/api/monitor', async (c) => c.json(await lerMonitor(sql)));
   app.get('/api/ideias/:id', async (c) => {

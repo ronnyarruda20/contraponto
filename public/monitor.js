@@ -93,6 +93,15 @@ function desenharRodada(m) {
   }
 }
 
+// O nome da fonte leva ao Radar já filtrado nela: lá estão os itens e o que aconteceu com cada um.
+function celulaFonte(fonte) {
+  const td = el('td'), a = el('a', null, fonte);
+  a.href = '/radar?fonte=' + encodeURIComponent(fonte);
+  a.title = 'Ver os itens desta fonte no Radar';
+  td.append(a);
+  return td;
+}
+
 const CABECALHO = ['estado', 'fonte', 'tema', 'lidos', 'lida', 'itens 24 h', 'total', 'erro'];
 
 function desenharFontes(m, agora) {
@@ -129,7 +138,7 @@ function desenharFontes(m, agora) {
       ponto.setAttribute('aria-hidden', 'true');
       estado.append(ponto, el('span', 'mono', f.ok ? ' ok' : ' falhou'));
       tr.append(
-        estado, el('td', null, f.fonte), el('td', 'mudo', f.tema),
+        estado, celulaFonte(f.fonte), el('td', 'mudo', f.tema),
         el('td', 'mono', String(f.lidos)), el('td', 'mono mudo', f.lidaEm ? minutosAtras(f.lidaEm, agora) : '–'),
         el('td', 'mono', String(f.itens24h)), el('td', 'mono', String(f.itensTotal)), el('td', 'monitor-erro', f.erro ?? ''),
       );

@@ -32,7 +32,7 @@ describe('GET /api/diagnostico', () => {
 
     const { status, corpo } = await pedir('/api/diagnostico');
     expect(status).toBe(200);
-    expect(corpo.migracoes).toEqual(['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql', '004_sintese.sql', '005_fila.sql', '006_ranking.sql', '007_revisao.sql', '008_triagem2.sql']);
+    expect(corpo.migracoes).toEqual(['001_inicial.sql', '002_rodada_acervo.sql', '003_monitor.sql', '004_sintese.sql', '005_fila.sql', '006_ranking.sql', '007_revisao.sql', '008_triagem2.sql', '009_radar.sql']);
     expect(corpo.salas.rodando).toEqual([{ id: rodando, titulo: 'Rodando' }]);
     expect(corpo.salas.pausadas).toContainEqual({ id: pausada, titulo: 'Pausada', motivo: 'erro na API da DeepSeek' });
     expect(corpo.falhas7d).toEqual([expect.objectContaining({ falaId: falha.id, salaId: pausada, autor: 'Dois', motivo: 'erro na API da DeepSeek' })]);
