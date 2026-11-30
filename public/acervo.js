@@ -378,8 +378,9 @@ function desenharTriagemNoPainel() {
   if (marca) {
     const linha = el('p', 'tr-resultado');
     linha.append(el('span', 'tr-selo mono ' + marca.classe, marca.texto));
+    // A média dos 20 é o número que resume a triagem: vem em destaque, antes da data e do custo.
+    if (t.media != null) linha.append(el('strong', 'tr-media mono', 'média ' + notaTexto(t.media)));
     const extras = [];
-    if (t.media != null) extras.push('média ' + notaTexto(t.media));
     if (t.feitaEm) extras.push(quandoGerado(t.feitaEm));
     if (t.custoUsd != null) extras.push('US$ ' + Number(t.custoUsd).toFixed(4).replace('.', ','));
     if (extras.length) linha.append(el('span', 'mono mudo', extras.join(' · ')));

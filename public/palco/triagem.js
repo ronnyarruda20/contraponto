@@ -17,7 +17,14 @@ export function marcaDaTriagem(t) {
   // Barrada sem ninguém ter barrado de fato: menos de 10 perfis responderam no formato.
   if (t.resultado === 'barrada' && responderam < 10) return { texto: `barrada · só ${responderam} de ${total} responderam`, classe: 'barrada' };
   if (t.resultado === 'barrada') return { texto: `barrada · ${t.barram ?? 0} ${t.barram === 1 ? 'barra' : 'barram'}`, classe: 'barrada' };
-  return { texto: `passou · ${(t.avancam ?? 0) + (t.ressalvas ?? 0)} de ${total}`, classe: 'passou' };
+  // Ressalva não é aprovação: a marca mostra as três contagens em vez de somar quem "não barrou". Com mais
+  // ressalvas do que aprovações, o próprio rótulo diz isso, e a cor deixa de ser a de aprovado.
+  const a = t.avancam ?? 0, r = t.ressalvas ?? 0, b = t.barram ?? 0, partes = [];
+  if (a) partes.push(`${a} ${a === 1 ? 'avança' : 'avançam'}`);
+  if (r) partes.push(`${r} ${r === 1 ? 'ressalva' : 'ressalvas'}`);
+  if (b) partes.push(`${b} ${b === 1 ? 'barra' : 'barram'}`);
+  const comRessalvas = r > a;
+  return { texto: [comRessalvas ? 'passou com ressalvas' : 'passou', ...partes].join(' · '), classe: comRessalvas ? 'ressalvas' : 'passou' };
 }
 
 // "3 avançam · 2 ressalvas · 1 barra", omitindo o que é zero.

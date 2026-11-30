@@ -9,17 +9,20 @@ const pronta = { id: 3, estado: 'pronta', resultado: 'passou', media: 6.4, avanc
 const base = { ligada: false, corte: 50, gerando: false, pedidoManual: null, parado: false, ultimaFalha: null, perfis: [], grupos: [], ideias: [] };
 
 describe('segunda triagem: textos da tela', () => {
-  it('marca da linha: passou com quantos não barram, barrada com quantos barram, avaliando, falha e nada', () => {
+  it('marca da linha: passou com as três contagens, barrada com quantos barram, avaliando, falha e nada', () => {
     expect(marcaDaTriagem(null)).toBeNull();
-    expect(marcaDaTriagem(pronta)).toEqual({ texto: 'passou · 16 de 20', classe: 'passou' });
+    expect(marcaDaTriagem(pronta)).toEqual({ texto: 'passou · 9 avançam · 7 ressalvas · 4 barram', classe: 'passou' });
+    // a primeira triagem real: 18 ressalvas não são aprovação quase unânime
+    expect(marcaDaTriagem({ ...pronta, avancam: 1, ressalvas: 18, barram: 1 })).toEqual({ texto: 'passou com ressalvas · 1 avança · 18 ressalvas · 1 barra', classe: 'ressalvas' });
+    expect(marcaDaTriagem({ ...pronta, avancam: 20, ressalvas: 0, barram: 0 })).toEqual({ texto: 'passou · 20 avançam', classe: 'passou' });
+    expect(marcaDaTriagem({ ...pronta, avancam: 10, ressalvas: 10, barram: 0 })).toEqual({ texto: 'passou · 10 avançam · 10 ressalvas', classe: 'passou' });
     expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', avancam: 8, ressalvas: 6, barram: 6 })).toEqual({ texto: 'barrada · 6 barram', classe: 'barrada' });
     expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', barram: 1 })).toEqual({ texto: 'barrada · 1 barra', classe: 'barrada' });
     expect(marcaDaTriagem({ id: 4, estado: 'gerando', resultado: null, avancam: null })).toEqual({ texto: 'avaliando', classe: 'andando' });
     expect(marcaDaTriagem({ id: 4, estado: 'falhou', motivo: 'x' })).toEqual({ texto: 'avaliação falhou', classe: 'falhou' });
     // barrada por falta de resposta, e não porque alguém barrou
     expect(marcaDaTriagem({ ...pronta, resultado: 'barrada', avancam: 5, ressalvas: 2, barram: 1, semResposta: 12 })).toEqual({ texto: 'barrada · só 8 de 20 responderam', classe: 'barrada' });
-    // quem não respondeu entra no total: passou com 12 de 20, e não de 16
-    expect(marcaDaTriagem({ ...pronta, avancam: 7, ressalvas: 5, barram: 4, semResposta: 4 })).toEqual({ texto: 'passou · 12 de 20', classe: 'passou' });
+    expect(marcaDaTriagem({ ...pronta, avancam: 7, ressalvas: 5, barram: 4, semResposta: 4 })).toEqual({ texto: 'passou · 7 avançam · 5 ressalvas · 4 barram', classe: 'passou' });
   });
 
   it('contagem: quem barra primeiro, singular e plural, sem o que é zero', () => {
