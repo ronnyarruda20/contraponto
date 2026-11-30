@@ -17,7 +17,7 @@ import type { Fila } from '../fila/fila.js';
 import { lerEstadoRanking, pedirRanking, topRanking } from '../ranking/ranking.js';
 import type { criarRodadas } from '../rodada/rodada.js';
 import type { Evento, Executor } from '../sala/executor.js';
-import { lerEstadoTriagem2, pedirTriagem2, triagem2Parada } from '../triagem2/triagem2.js';
+import { lerEstadoTriagem2, lerParadaTriagem2, MOTIVO_TRIAGEM2, pedirTriagem2 } from '../triagem2/triagem2.js';
 import { gravarAjustes, gravarAjustesFila, lerAjustesFila, lerTodosAjustes, MAX_CONTEXTO, prender, prenderFila, validarAjustes } from './ajustes.js';
 import { gravarAjustesTriagem2, lerAjustesTriagem2, prenderTriagem2 } from './ajustes.js';
 import { criarAuth } from './auth.js';
@@ -111,7 +111,7 @@ export function criarApp(dep: {
 
   app.use('*', exigir);
 
-  const ajustesTriagem2 = async () => ({ ...(await lerAjustesTriagem2(sql)), parado: await triagem2Parada(sql) });
+  const ajustesTriagem2 = async () => ({ ...(await lerAjustesTriagem2(sql)), ...(await lerParadaTriagem2(sql)) });
   app.get('/ajustes', async (c) => c.html(paginaAjustes(await lerAjustesRodada(sql), c.req.query('salvo') === '1', await lerAjustesFila(sql), await ajustesTriagem2())));
 
   // 20.000 caracteres acentuados viram até ~240 KB no formulário (UTF-8 + percent-encoding): 512 KB dá folga.
@@ -307,11 +307,14 @@ export function criarApp(dep: {
     return c.json({ pedido: true }, 202);
   });
   // Segunda triagem: o estado e o pedido manual. Quem tria é o tick do servidor (src/triagem2/triagem2.ts), um por vez.
-  app.get('/api/triagem2', async (c) => c.json(await lerEstadoTriagem2(sql)));
+  app.get('/api/triagem2', async (c) => c.json(await lerEstadoTriagem2(sql, { rapido: cfg.modelos[0] })));
   app.post('/api/triagem2/refazer', async (c) => {
     const ideiaId = objeto(await c.req.json().catch(() => null)).ideiaId;
     if (typeof ideiaId !== 'number' || !Number.isSafeInteger(ideiaId) || ideiaId <= 0) return c.json({ erro: 'corpo precisa ser {"ideiaId": <id da ideia>}' }, 400);
-    if (!(await pedirTriagem2(sql, ideiaId))) return c.json({ erro: 'ideia não encontrada ou morta' }, 404);
+    // Idempotente para a mesma ideia; com o pedido de outra esperando, recusa (não troca nem enfileira).
+    const r = await pedirTriagem2(sql, ideiaId);
+    if (r === 'inexistente') return c.json({ erro: 'ideia não encontrada ou morta' }, 404);
+    if (r === 'ocupado') return c.json({ erro: MOTIVO_TRIAGEM2.ocupado }, 409);
     return c.json({ pedido: true }, 202);
   });
 

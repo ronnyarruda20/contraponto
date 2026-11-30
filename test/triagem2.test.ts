@@ -3,11 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Sql } from '../src/db/conexao.js';
 import * as repo from '../src/db/repositorio.js';
-import { ErroDeepSeek, type Pedido, type Resposta } from '../src/deepseek/cliente.js';
+import { criarCliente, ErroDeepSeek, type Pedido, type Resposta } from '../src/deepseek/cliente.js';
 import { criarExecutor } from '../src/sala/executor.js';
 import { criarFila, gastoHojeUsd } from '../src/fila/fila.js';
 import { PERFIS } from '../src/triagem2/perfis.js';
-import { criarTriagem2, MOTIVO_TRIAGEM2 } from '../src/triagem2/triagem2.js';
+import { criarTriagem2, FRACAO_TETO_TRIAGEM, MAX_MANUAIS_DIA, MOTIVO_TRIAGEM2 } from '../src/triagem2/triagem2.js';
 import { gravarAjustesFila, lerAjustesTriagem2, prenderTriagem2 } from '../src/web/ajustes.js';
 import { appDeTeste } from './ajuda/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
@@ -37,8 +37,9 @@ function clienteTriagem(resposta?: (perfil: string, user: string) => unknown) {
     get chamadas() { return vistos.length; },
     async chamar(p: Pedido): Promise<Resposta> {
       const sys = p.mensagens[0].content;
-      if (!sys.startsWith('Segunda triagem. Você é ')) throw new Error(`chamada inesperada: ${sys.slice(0, 60)}`);
-      const perfil = NOME_PARA_CHAVE.get(sys.slice('Segunda triagem. Você é '.length).split(':')[0]) ?? '?';
+      if (!sys.startsWith('Segunda triagem.')) throw new Error(`chamada inesperada: ${sys.slice(0, 60)}`);
+      // O perfil vem no fim da mensagem do usuário, depois do fechamento dos marcadores.
+      const perfil = NOME_PARA_CHAVE.get(p.mensagens[1].content.match(/\n\nVocê é ([^:\n]+): [^\n]*$/)?.[1] ?? '') ?? '?';
       vistos.push({ perfil, pedido: p });
       const d = resposta ? await resposta(perfil, p.mensagens[1].content) : { veredito: 'avanca', nota: 7, objecao: `objeção de ${perfil}`, mudaria: `mudaria ${perfil}` };
       return { texto: typeof d === 'string' ? d : JSON.stringify(d), uso, cortada: false };
@@ -74,6 +75,7 @@ async function triagemFeita(ideiaId: number, estado: 'pronta' | 'falhou' | 'gera
             ${op.custo ?? null}, ${criadaEm}, ${estado === 'gerando' ? null : criadaEm}) RETURNING id`;
   return Number(l.id);
 }
+const triagem2Pedido = (id: number) => sql`UPDATE ajuste SET valor = ${String(id)} WHERE chave = 'triagem2_pedido'`;
 const ligar = (v = true) => repo.gravarTexto(sql, 'triagem2_ligada', v ? '1' : '0');
 const pedido = async () => (await sql`SELECT valor FROM ajuste WHERE chave = 'triagem2_pedido'`)[0].valor;
 const triagens = () => sql`SELECT id, ideia_id, ranking_id, pontos, origem, estado, motivo, resultado, custo_usd, criada_em, concluida_em FROM triagem2 ORDER BY id`;
@@ -149,7 +151,7 @@ describe('tick: por que não começa', () => {
     expect(await triagem.tick()).toBe('análise da fila em andamento');
     await sql`DELETE FROM fila_analise`;
     await sql`INSERT INTO ranking (origem, estado) VALUES ('manual', 'gerando')`;
-    expect(await triagem.tick()).toBe('ranking do acervo em andamento');
+    expect(await triagem.tick()).toBe('ranking sendo gerado');
     expect(cli.chamadas).toBe(0);
     expect(await triagens()).toHaveLength(0);
   });
@@ -353,7 +355,8 @@ describe('triagem completa', () => {
       expect(suf).toBe('bbbbbb');
       const fim = `<<<FIM-ACERVO-${suf}>>>`;
       expect(user.split(fim)).toHaveLength(2);
-      expect(user.endsWith(fim)).toBe(true);
+      // Depois do fechamento, só a linha do perfil (constante do código).
+      expect(user.slice(user.indexOf(fim) + fim.length)).toMatch(/^\n\nVocê é [^\n]+$/);
       expect(user.indexOf('Ataque')).toBeLessThan(user.indexOf(fim));
       expect(p.mensagens[0].content).toContain(`<<<ACERVO-bbbbbb>>> e <<<FIM-ACERVO-bbbbbb>>>`);
     }
@@ -665,6 +668,219 @@ describe('reivindicação e ticks simultâneos', () => {
   });
 });
 
+describe('correções da revisão: gasto do pedido manual', () => {
+  it('constantes', () => {
+    expect(FRACAO_TETO_TRIAGEM).toBe(0.25);
+    expect(MAX_MANUAIS_DIA).toBe(20);
+  });
+
+  it('o 21º pedido manual do dia não roda (as manuais de hoje em qualquer estado contam); o pedido fica esperando', async () => {
+    const outras = [];
+    for (let i = 0; i < 20; i++) outras.push(await ideia(`O${i}`));
+    const a = await ideia('A');
+    for (const [i, o] of outras.entries()) await triagemFeita(o, i % 2 ? 'pronta' : 'falhou', min(-300 + i), { origem: 'manual', motivo: i % 2 ? undefined : 'o app reiniciou' });
+    // Uma de ontem (23:00 em São Paulo) não conta.
+    await triagemFeita(outras[0], 'pronta', horas(-10), { origem: 'manual' });
+    const { triagem, cli } = montar();
+    await triagem.pedir(a);
+    expect(await triagem.tick()).toBe('limite de 20 avaliações manuais por dia');
+    expect(await pedido()).toBe(String(a));
+    expect(cli.chamadas).toBe(0);
+    // Com 19 de hoje, a 20ª roda.
+    await sql`DELETE FROM triagem2 WHERE id = (SELECT max(id) FROM triagem2 WHERE criada_em > ${horas(-9)})`;
+    expect(await rodar(triagem)).toBe('iniciou');
+  });
+
+  it('a parte da triagem no teto (25%) barra o manual, com custo só de manuais, e o automático também', async () => {
+    const a = await ideia('A'), b = await ideia('B');
+    await rankingPronto([[b, 80]]);
+    await triagemFeita(a, 'pronta', min(-60), { origem: 'manual', custo: 0.25 });
+    // O teto geral da fila nem chegou perto: o custo do manual não entra nele.
+    expect(await gastoHojeUsd(sql, T)).toBe(0);
+    const { triagem, cli } = montar();
+    await triagem.pedir(a);
+    expect(await triagem.tick()).toBe('parte da triagem no teto do dia já usada');
+    await sql`UPDATE ajuste SET valor = '' WHERE chave = 'triagem2_pedido'`;
+    await ligar();
+    expect(await triagem.tick()).toBe('parte da triagem no teto do dia já usada');
+    expect(cli.chamadas).toBe(0);
+    // Com o teto do dia em 2, os 25% são 0,50: volta.
+    await gravarAjustesFila(sql, { ligada: false, intervaloMin: 15, tetoUsdDia: 2 });
+    expect(await rodar(triagem)).toBe('iniciou');
+  });
+
+  it('pedido de outra ideia com um esperando: 409 e o primeiro continua; repetir o mesmo: 202 sem duplicar; gerando da mesma: 202 sem gravar', async () => {
+    const t = await appDeTeste(sql);
+    const a = await ideia('A'), b = await ideia('B');
+    const post = (ideiaId: number) => t.app.request('/api/triagem2/refazer', t.comOperador({ method: 'POST', body: JSON.stringify({ ideiaId }) }));
+    expect((await post(a)).status).toBe(202);
+    const r = await post(b);
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ erro: 'já há um pedido de avaliação esperando a vez' });
+    expect(await pedido()).toBe(String(a));
+    const repetido = await post(a);
+    expect(repetido.status).toBe(202);
+    expect(await repetido.json()).toEqual({ pedido: true });
+    expect(await pedido()).toBe(String(a));
+    expect(await triagens()).toHaveLength(0);
+    // O serviço diz o mesmo.
+    expect(await montar().triagem.pedir(b)).toEqual({ erro: 'já há um pedido de avaliação esperando a vez' });
+
+    await sql`UPDATE ajuste SET valor = '' WHERE chave = 'triagem2_pedido'`;
+    await triagemFeita(b, 'gerando', T, { origem: 'manual' });
+    expect((await post(b)).status).toBe(202);
+    expect(await pedido()).toBe('');
+  });
+});
+
+describe('correções da revisão: a automática espera a rodada do dia', () => {
+  // 00:30 em São Paulo (03:30 UTC).
+  const MADRUGADA = new Date('2026-12-21T03:30:00Z');
+
+  it('às 00:30 sem a rodada de hoje a automática não começa e a manual começa; com a rodada pronta, a automática começa', async () => {
+    const a = await ideia('A'), b = await ideia('B');
+    await rankingPronto([[a, 80], [b, 70]], new Date(MADRUGADA.getTime() - 3_600_000));
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-20', 'pronta')`;
+    await ligar();
+    const { triagem } = montar(clienteTriagem(), () => MADRUGADA);
+    expect(await triagem.tick()).toBe('as avaliações automáticas esperam a rodada de hoje');
+    expect((await triagem.estado()).motivoEspera).toBe('as avaliações automáticas esperam a rodada de hoje');
+    await triagem.pedir(a);
+    expect(await rodar(triagem)).toBe('iniciou');
+    expect(await triagem.tick()).toBe('as avaliações automáticas esperam a rodada de hoje');
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-21', 'pronta')`;
+    expect(await rodar(triagem)).toBe('iniciou');
+    expect((await triagens()).map((t) => `${Number(t.ideia_id) === a ? 'a' : 'b'}:${t.origem}`)).toEqual(['a:manual', 'b:ranking']);
+  });
+
+  it('depois das 03:00 de São Paulo a automática não espera a rodada', async () => {
+    const a = await ideia('A');
+    await rankingPronto([[a, 80]]);
+    await ligar();
+    // T é 09:00 em São Paulo e não há rodada nenhuma.
+    expect(await rodar(montar().triagem)).toBe('iniciou');
+  });
+});
+
+describe('correções da revisão: contrato', () => {
+  it('a ideia do pedido manual aparece em "ideias" mesmo abaixo do corte e nunca triada', async () => {
+    const a = await ideia('A'), b = await ideia('B'), c = await ideia('C');
+    await rankingPronto([[a, 80], [b, 30]]);
+    await triagem2Pedido(c);
+    const e = await montar().triagem.estado();
+    expect(e.pedidoManual).toBe(c);
+    expect(e.ideias.map((i) => i.ideiaId)).toEqual([a, c]);
+    expect(e.ideias[1]).toEqual({ ideiaId: c, titulo: 'C', estadoIdeia: 'nova', posicao: null, pontos: null, triagem: null });
+    await triagem2Pedido(b);
+    expect((await montar().triagem.estado()).ideias[1]).toEqual({ ideiaId: b, titulo: 'B', estadoIdeia: 'nova', posicao: 2, pontos: 30, triagem: null });
+    // Já na lista: não repete.
+    await triagem2Pedido(a);
+    expect((await montar().triagem.estado()).ideias.map((i) => i.ideiaId)).toEqual([a]);
+  });
+
+  it('motivoEspera: o motivo curto quando há pedido ou a automática está ligada; null quando nada espera ou pode começar', async () => {
+    const a = await ideia('A');
+    await rankingPronto([[a, 80]]);
+    const espera = async (op: { rapido?: string } = {}) => (await montar(clienteTriagem(), () => T, op).triagem.estado()).motivoEspera;
+    await sql`INSERT INTO rodada (dia, estado) VALUES ('2026-12-21', 'debatendo')`;
+    // Desligada e sem pedido: nada espera.
+    expect(await espera()).toBeNull();
+    await ligar();
+    expect(await espera()).toBe('rodada diária em andamento');
+    await sql`DELETE FROM rodada`;
+    expect(await espera()).toBeNull();
+    await sql`INSERT INTO fila_analise (chave, titulo, descricao, estado, iniciada_em) VALUES ('x', 'X', 'd', 'analisando', now())`;
+    expect(await espera()).toBe('análise da fila em andamento');
+    await sql`DELETE FROM fila_analise`;
+    await ligar(false);
+    await triagem2Pedido(a);
+    await sql`INSERT INTO ranking (origem, estado) VALUES ('manual', 'gerando')`;
+    expect(await espera()).toBe('ranking sendo gerado');
+    await sql`DELETE FROM ranking WHERE estado = 'gerando'`;
+    expect(await espera({ rapido: 'modelo-x' })).toBe('sem preço cadastrado para modelo-x');
+    await sql`INSERT INTO fila_analise (chave, titulo, descricao, estado, iniciada_em, custo_usd) VALUES ('y', 'Y', 'd', 'ok', ${min(-30)}, 1)`;
+    expect(await espera()).toBe('teto do dia atingido');
+    await sql`DELETE FROM fila_analise`;
+    await triagemFeita(a, 'pronta', min(-30), { origem: 'manual', custo: 0.3 });
+    expect(await espera()).toBe('parte da triagem no teto do dia já usada');
+    await sql`DELETE FROM triagem2`;
+    expect(await espera()).toBeNull();
+    // Enquanto uma gera, a tela já mostra "gerando": nada a dizer.
+    await triagemFeita(a, 'gerando', T);
+    expect(await espera()).toBeNull();
+  });
+});
+
+describe('correções da revisão: respostas e custo', () => {
+  it('menos de 10 respostas com perfil caído por erro da API: falhou, sem votos (não barra a ideia)', async () => {
+    const a = await ideia('A');
+    await rankingPronto([[a, 80]]);
+    await ligar();
+    const caem = new Set(PERFIS.slice(0, 11).map((p) => p.chave));
+    const { triagem } = montar(clienteTriagem((perfil) => (caem.has(perfil) ? apiCaiu() : { veredito: 'avanca', nota: 7, objecao: 'o', mudaria: 'm' })));
+    await rodar(triagem);
+    const [t] = await triagens();
+    expect(t).toMatchObject({ estado: 'falhou', resultado: null, motivo: 'só 9 de 20 perfis responderam no formato (11 caíram por erro da IA)' });
+    expect(Number(t.custo_usd)).toBeCloseTo(9 * UMA, 12);
+    expect(await votosDe(Number(t.id))).toHaveLength(0);
+  });
+
+  it('menos de 10 respostas só por formato: pronta e barrada', async () => {
+    const a = await ideia('A');
+    await rankingPronto([[a, 80]]);
+    await ligar();
+    const ruins = new Set(PERFIS.slice(0, 11).map((p) => p.chave));
+    const { triagem } = montar(clienteTriagem((perfil) => (ruins.has(perfil) ? 'não é json' : { veredito: 'avanca', nota: 7, objecao: 'o', mudaria: 'm' })));
+    await rodar(triagem);
+    expect((await triagens())[0]).toMatchObject({ estado: 'pronta', resultado: 'barrada' });
+  });
+
+  it('10 respostas com os outros caídos por erro da API: pronta', async () => {
+    const a = await ideia('A');
+    await rankingPronto([[a, 80]]);
+    await ligar();
+    const caem = new Set(PERFIS.slice(0, 10).map((p) => p.chave));
+    const { triagem } = montar(clienteTriagem((perfil) => (caem.has(perfil) ? apiCaiu() : { veredito: 'avanca', nota: 7, objecao: 'o', mudaria: 'm' })));
+    await rodar(triagem);
+    expect((await triagens())[0]).toMatchObject({ estado: 'pronta', resultado: 'passou' });
+  });
+
+  it('caractere nulo e surrogate solto na resposta: grava normalmente', async () => {
+    const a = await ideia('A');
+    await rankingPronto([[a, 80]]);
+    await ligar();
+    const { triagem } = montar(clienteTriagem(() => ({ veredito: 'avanca', nota: 7, objecao: 'ca\u0000ro', mudaria: 'meio \ud800 solto' })));
+    await rodar(triagem);
+    const [t] = await triagens();
+    expect(t.estado).toBe('pronta');
+    expect((await votosDe(Number(t.id)))[0]).toMatchObject({ objecao: 'caro', mudaria: 'meio � solto' });
+  });
+
+  it('com o cliente de verdade e a resposta cortada, cada perfil custa duas requisições (40 por triagem)', async () => {
+    const a = await ideia('A');
+    await rankingPronto([[a, 80]]);
+    await ligar();
+    const pedidos: { max_tokens: number }[] = [];
+    const fetch = (async (_url: string, init: RequestInit) => {
+      pedidos.push(JSON.parse(String(init.body)));
+      const corpo = {
+        choices: [{ message: { content: JSON.stringify({ veredito: 'avanca', nota: 7, objecao: 'o', mudaria: 'm' }) }, finish_reason: 'length' }],
+        usage: { prompt_tokens: 100, completion_tokens: 50 },
+      };
+      return new Response(JSON.stringify(corpo), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof globalThis.fetch;
+    const cli = criarCliente({ chave: 'k', limite: () => 5, fetch, url: 'http://falso.invalid/chat', esperaBase: 0 });
+    const triagem = criarTriagem2({ sql, cliente: cli, modelos: { rapido: 'deepseek-flash' }, agora: () => T });
+    await rodar(triagem);
+    expect(pedidos).toHaveLength(40);
+    expect(pedidos.filter((p) => p.max_tokens === 600)).toHaveLength(20);
+    expect(pedidos.filter((p) => p.max_tokens === 1200)).toHaveLength(20);
+    const [t] = await triagens();
+    expect(t.estado).toBe('pronta');
+    expect(Number(t.custo_usd)).toBeCloseTo(40 * UMA, 12);
+  });
+});
+
 describe('rotas', () => {
   const comEntrada = (init: RequestInit = {}): RequestInit => ({ ...init, headers: { 'content-type': 'application/json', authorization: `Bearer ${'e'.repeat(40)}` } });
 
@@ -676,7 +892,7 @@ describe('rotas', () => {
     expect(r.status).toBe(200);
     const c = (await r.json()) as Record<string, unknown>;
     expect(c).toEqual({
-      ligada: false, corte: 50, gerando: false, pedidoManual: null, parado: false, ultimaFalha: null,
+      ligada: false, corte: 50, gerando: false, pedidoManual: null, parado: false, ultimaFalha: null, motivoEspera: null,
       perfis: PERFIS, grupos: [
         { chave: 'compradores', nome: 'Quem compraria' }, { chave: 'mercado', nome: 'Quem entende de mercado' },
         { chave: 'execucao', nome: 'Quem entende de execução' }, { chave: 'contestadores', nome: 'Quem contesta' },
@@ -704,8 +920,8 @@ describe('rotas', () => {
     const r = await t.app.request('/api/triagem2', t.comOperador());
     expect(r.status).toBe(200);
     const corpo = (await r.json()) as Record<string, any>;
-    expect(Object.keys(corpo).sort()).toEqual(['corte', 'gerando', 'grupos', 'ideias', 'ligada', 'parado', 'pedidoManual', 'perfis', 'ultimaFalha']);
-    expect(corpo).toMatchObject({ ligada: true, corte: 50, gerando: true, pedidoManual: c, parado: false, ultimaFalha: { em: min(1).toISOString(), motivo: 'erro da IA em todos os perfis: sem saldo' } });
+    expect(Object.keys(corpo).sort()).toEqual(['corte', 'gerando', 'grupos', 'ideias', 'ligada', 'motivoEspera', 'parado', 'pedidoManual', 'perfis', 'ultimaFalha']);
+    expect(corpo).toMatchObject({ ligada: true, corte: 50, gerando: true, pedidoManual: c, parado: false, motivoEspera: null, ultimaFalha: { em: min(1).toISOString(), motivo: 'erro da IA em todos os perfis: sem saldo' } });
     expect(corpo.ideias.map((i: { ideiaId: number }) => i.ideiaId)).toEqual([a, c, d, b]);
 
     const [ia, ic, id, ib] = corpo.ideias;
@@ -776,14 +992,17 @@ describe('rotas', () => {
 describe('ajustes', () => {
   const base = { contexto_dono: '', max_itens_rodada: '12', max_ideias_debate: '5', rodadas_diaria: '2' };
 
-  it('prenderTriagem2: só muda quando a caixa mudou desde que a página foi montada', () => {
-    const desligada = { ligada: false, parado: false };
-    const ligada = { ligada: true, parado: false };
-    expect(prenderTriagem2({ triagem2_ligada: '1', triagem2_ligada_antes: '0' }, desligada)).toEqual({ ligada: true, ligou: true });
-    expect(prenderTriagem2({ triagem2_ligada: '1', triagem2_ligada_antes: '1' }, desligada)).toEqual({ ligada: false, ligou: false });
-    expect(prenderTriagem2({ triagem2_ligada_antes: '0' }, ligada)).toEqual({ ligada: true, ligou: false });
-    expect(prenderTriagem2({ triagem2_ligada: '1' }, desligada)).toEqual({ ligada: false, ligou: false });
-    expect(prenderTriagem2({ triagem2_ligada_antes: '1' }, ligada)).toEqual({ ligada: false, ligou: false });
+  it('prenderTriagem2: cada caixa só muda quando mexida desde que a página foi montada; só a segunda recomeça', () => {
+    const desligada = { ligada: false };
+    const ligada = { ligada: true };
+    expect(prenderTriagem2({ triagem2_ligada: '1', triagem2_ligada_antes: '0' }, desligada)).toEqual({ ligada: true, recomecar: false });
+    expect(prenderTriagem2({ triagem2_ligada: '1', triagem2_ligada_antes: '1' }, desligada)).toEqual({ ligada: false, recomecar: false });
+    expect(prenderTriagem2({ triagem2_ligada_antes: '0' }, ligada)).toEqual({ ligada: true, recomecar: false });
+    expect(prenderTriagem2({ triagem2_ligada: '1' }, desligada)).toEqual({ ligada: false, recomecar: false });
+    expect(prenderTriagem2({ triagem2_ligada_antes: '1' }, ligada)).toEqual({ ligada: false, recomecar: false });
+    expect(prenderTriagem2({ triagem2_ligada: '1', triagem2_ligada_antes: '1', triagem2_recomecar: '1', triagem2_recomecar_antes: '0' }, ligada)).toEqual({ ligada: true, recomecar: true });
+    // Sem o campo escondido da segunda caixa, ela nunca recomeça.
+    expect(prenderTriagem2({ triagem2_ligada: '1', triagem2_ligada_antes: '1', triagem2_recomecar: '1' }, ligada)).toEqual({ ligada: true, recomecar: false });
   });
 
   it('a página tem a caixa nova; marcar liga; sem a seção no formulário, nada muda', async () => {
@@ -820,29 +1039,57 @@ describe('ajustes', () => {
     expect((await lerAjustesTriagem2(sql)).ligada).toBe(false);
   });
 
-  it('parada sozinha: a página diz, e marcar a caixa zera o "parado"; página antiga não zera', async () => {
+  /** Triagem ligada e parada depois de duas falhas; devolve a página de antes e a de depois de parar. */
+  async function parada() {
     const a = await ideia('A'), b = await ideia('B');
     await rankingPronto([[b, 80]]);
     await ligar();
     const t = await appDeTeste(sql);
-    // Página montada antes de parar: caixa marcada.
     const antiga = await (await t.app.request('/ajustes', t.comSessao())).text();
-    expect(antiga).toContain('name="triagem2_ligada_antes" value="1"');
     await triagemFeita(a, 'falhou', min(-20));
-    await triagemFeita(a, 'falhou', min(-10));
+    await triagemFeita(a, 'falhou', min(-10), { motivo: 'erro da IA em todos os perfis: sem saldo' });
     const { triagem } = montar();
     expect(await triagem.tick()).toBe(MOTIVO_TRIAGEM2.parado);
+    const nova = await (await t.app.request('/ajustes', t.comSessao())).text();
+    const salvar = (campos: Record<string, string>) => t.app.request('/ajustes', t.comSessao({ method: 'POST', body: new URLSearchParams({ ...base, triagem2_form: '1', ...campos }) }));
+    return { t, triagem, antiga, nova, salvar };
+  }
 
-    // Salvar a página antiga sem mexer na caixa não reabre.
-    await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: new URLSearchParams({ ...base, triagem2_form: '1', triagem2_ligada_antes: '1', triagem2_ligada: '1' }) }));
-    expect((await triagem.estado()).parado).toBe(true);
+  it('parada sozinha: a caixa mostra o ajuste real, o aviso traz o motivo e a segunda caixa aparece desmarcada', async () => {
+    const { antiga, nova } = await parada();
+    expect(antiga).not.toContain('triagem2_recomecar');
+    expect(nova).toContain('name="triagem2_ligada" type="checkbox" value="1" checked');
+    expect(nova).toContain('name="triagem2_ligada_antes" value="1"');
+    expect(nova).toMatch(/parou sozinha depois de 2 falhas seguidas/);
+    expect(nova).toContain('erro da IA em todos os perfis: sem saldo');
+    expect(nova).toContain('Recomeçar depois das duas falhas');
+    expect(nova).toContain('name="triagem2_recomecar_antes" value="0"');
+    expect(nova).not.toMatch(/name="triagem2_recomecar" type="checkbox" value="1" checked/);
+  });
 
-    const p = await (await t.app.request('/ajustes', t.comSessao())).text();
-    expect(p).toMatch(/parou sozinha depois de 2 falhas seguidas/);
-    expect(p).toContain('name="triagem2_ligada_antes" value="0"');
-    expect(p).not.toMatch(/name="triagem2_ligada" type="checkbox" value="1" checked/);
-    await t.app.request('/ajustes', t.comSessao({ method: 'POST', body: new URLSearchParams({ ...base, triagem2_form: '1', triagem2_ligada_antes: '0', triagem2_ligada: '1' }) }));
-    expect((await triagem.estado())).toMatchObject({ ligada: true, parado: false });
+  it('parada: salvar a página (antiga ou nova) sem mexer não muda nada', async () => {
+    const { triagem, salvar } = await parada();
+    await salvar({ triagem2_ligada_antes: '1', triagem2_ligada: '1' });
+    await salvar({ triagem2_ligada_antes: '1', triagem2_ligada: '1', triagem2_recomecar_antes: '0' });
+    expect(await triagem.estado()).toMatchObject({ ligada: true, parado: true });
+    expect((await sql`SELECT count(*)::int n FROM ajuste WHERE chave = 'triagem2_zerada_id'`)[0].n).toBe(0);
+  });
+
+  it('parada: desmarcar a primeira caixa desliga de verdade, sem recomeçar', async () => {
+    const { triagem, salvar } = await parada();
+    await salvar({ triagem2_ligada_antes: '1', triagem2_recomecar_antes: '0' });
+    expect(await triagem.estado()).toMatchObject({ ligada: false, parado: true });
+    expect(await triagem.tick()).toBe(MOTIVO_TRIAGEM2.desligada);
+    // Religar pela primeira caixa não zera as falhas.
+    await salvar({ triagem2_ligada_antes: '0', triagem2_ligada: '1' });
+    expect(await triagem.estado()).toMatchObject({ ligada: true, parado: true });
+    expect(await triagem.tick()).toBe(MOTIVO_TRIAGEM2.parado);
+  });
+
+  it('parada: marcar só a segunda caixa reabre', async () => {
+    const { triagem, salvar } = await parada();
+    await salvar({ triagem2_ligada_antes: '1', triagem2_ligada: '1', triagem2_recomecar_antes: '0', triagem2_recomecar: '1' });
+    expect(await triagem.estado()).toMatchObject({ ligada: true, parado: false });
     expect(await rodar(triagem)).toBe('iniciou');
   });
 });

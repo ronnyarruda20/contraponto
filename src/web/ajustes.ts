@@ -147,22 +147,23 @@ export async function lerAjustesTriagem2(sql: Sql): Promise<{ ligada: boolean }>
 }
 
 /**
- * Formulário da página. A caixa aparece marcada só se a triagem está ligada e não parou sozinha; ela só muda algo
- * quando o dono a mexeu desde que a página foi montada (`triagem2_ligada_antes`). `ligou`: o dono marcou a caixa, o
- * que também zera o "parado". Uma página antiga, salva sem mexer na caixa, não religa nem reabre nada.
+ * Formulário da página. A primeira caixa ("Avaliar com os 20 perfis...") mostra sempre o ajuste real e só muda algo
+ * quando o dono a mexeu desde que a página foi montada (`triagem2_ligada_antes`). A segunda ("Recomeçar depois das duas
+ * falhas") só aparece com a triagem parada, sempre desmarcada, com o próprio `triagem2_recomecar_antes`; só ela zera o
+ * "parado". Uma página antiga, salva sem mexer, não liga, não desliga e não reabre nada.
  */
-export function prenderTriagem2(f: Record<string, unknown>, atual: { ligada: boolean; parado: boolean }): { ligada: boolean; ligou: boolean } {
-  const marcada = f.triagem2_ligada === '1';
-  const antes = f.triagem2_ligada_antes === '1' ? true : f.triagem2_ligada_antes === '0' ? false : null;
-  if (antes === null || marcada === antes) return { ligada: atual.ligada, ligou: false };
-  return { ligada: marcada, ligou: marcada };
+export function prenderTriagem2(f: Record<string, unknown>, atual: { ligada: boolean }): { ligada: boolean; recomecar: boolean } {
+  return {
+    ligada: caixaMexida(f, 'triagem2_ligada', atual.ligada),
+    recomecar: caixaMexida(f, 'triagem2_recomecar', false),
+  };
 }
 
-/** `ligou` recomeça a conta das falhas seguidas: só contam as triagens depois da última que existe agora. */
-export async function gravarAjustesTriagem2(sql: Sql, novo: { ligada: boolean; ligou: boolean }): Promise<void> {
+/** `recomecar` recomeça a conta das falhas seguidas: só contam as triagens depois da última que existe agora. */
+export async function gravarAjustesTriagem2(sql: Sql, novo: { ligada: boolean; recomecar: boolean }): Promise<void> {
   await sql.begin(async (tx) => {
     await tx`INSERT INTO ajuste (chave, valor) VALUES ('triagem2_ligada', ${novo.ligada ? '1' : '0'}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;
-    if (novo.ligou) {
+    if (novo.recomecar) {
       await tx`
         INSERT INTO ajuste (chave, valor) VALUES ('triagem2_zerada_id', (SELECT coalesce(max(id), 0)::text FROM triagem2))
         ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;

@@ -67,16 +67,27 @@ export const HORA_SEM_RODADA = '03:00';
  * Dia e hora de São Paulo calculados no banco.
  */
 export async function barreiraRevisao(sql: Sql, agora: Date, tetoUsdDia: number): Promise<string | null> {
+  if (!(await rodadaDeHojeLiberou(sql, agora))) return MOTIVO_REVISAO.rodada;
+  const [l] = await sql`
+    WITH sp AS (SELECT ${agora}::timestamptz AT TIME ZONE 'America/Sao_Paulo' t)
+    SELECT (SELECT coalesce(sum(custo_usd), 0) FROM fila_analise, sp
+        WHERE tipo = 'revisao' AND iniciada_em IS NOT NULL AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date = sp.t::date) gasto`;
+  if (Number(l.gasto) >= tetoUsdDia * FRACAO_TETO_REVISAO) return MOTIVO_REVISAO.reserva;
+  return null;
+}
+
+/**
+ * O trabalho automático que espera a rodada do dia já pode começar: a rodada de hoje terminou (pronta, vazia ou falhou)
+ * ou já passou das 03:00 de São Paulo (dia em que a rodada não vem). Dia e hora calculados no banco. Vale para as
+ * revisões da fila e para a segunda triagem automática (src/triagem2/triagem2.ts).
+ */
+export async function rodadaDeHojeLiberou(sql: Sql, agora: Date): Promise<boolean> {
   const [l] = await sql`
     WITH sp AS (SELECT ${agora}::timestamptz AT TIME ZONE 'America/Sao_Paulo' t)
     SELECT
       EXISTS (SELECT 1 FROM rodada, sp WHERE dia = sp.t::date AND estado IN ('pronta', 'vazia', 'falhou')) rodada_feita,
-      (SELECT sp.t::time >= ${HORA_SEM_RODADA}::time FROM sp) depois_da_hora,
-      (SELECT coalesce(sum(custo_usd), 0) FROM fila_analise, sp
-        WHERE tipo = 'revisao' AND iniciada_em IS NOT NULL AND (iniciada_em AT TIME ZONE 'America/Sao_Paulo')::date = sp.t::date) gasto`;
-  if (!l.rodada_feita && !l.depois_da_hora) return MOTIVO_REVISAO.rodada;
-  if (Number(l.gasto) >= tetoUsdDia * FRACAO_TETO_REVISAO) return MOTIVO_REVISAO.reserva;
-  return null;
+      (SELECT sp.t::time >= ${HORA_SEM_RODADA}::time FROM sp) depois_da_hora`;
+  return Boolean(l.rodada_feita || l.depois_da_hora);
 }
 
 /** Eventos do histórico que entram na sala da revisão, por autor (os mais recentes de cada um). */

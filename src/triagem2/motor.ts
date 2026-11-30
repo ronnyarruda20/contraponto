@@ -23,10 +23,16 @@ export type Resumo = Contagem & { media: number | null; porGrupo: ({ grupo: stri
 
 const umaCasa = (x: number) => Math.round(Number((x * 10).toFixed(6))) / 10;
 
+/**
+ * O system é IDÊNTICO para os 20 perfis (com o mesmo sufixo e o mesmo contexto): as 20 chamadas têm um prefixo comum e o
+ * cache de entrada da DeepSeek pega. O perfil (constante do código, não texto de terceiros) vem no fim do user, depois
+ * do fechamento dos marcadores da ideia.
+ */
 export function montarAvaliacao(perfil: Perfil, ideia: IdeiaAberta, contexto: string, sufixo: string): Mensagem[] {
   const s = sufixo;
   const system = [
-    `Segunda triagem. Você é ${perfil.nome}: ${perfil.julga}`,
+    'Segunda triagem. Você é um dos 20 avaliadores de uma ideia de negócio; o seu perfil (quem você é e o que você julga) ' +
+      'vem no fim da mensagem, depois da ideia.',
     'Você avalia esta ideia de negócio sozinho, do seu próprio ponto de vista, sem ver o que outros avaliadores disseram. ' +
       'Não tente ser equilibrado nem cobrir todos os lados: julgue só pelo que importa para você. Discordar dos outros é o esperado.',
     'Julgue pelo que está escrito na ideia e no histórico dela; nunca invente número, empresa ou fonte.',
@@ -37,11 +43,12 @@ export function montarAvaliacao(perfil: Perfil, ideia: IdeiaAberta, contexto: st
   ].filter(Boolean).join('\n\n');
   return [
     { role: 'system', content: system },
-    { role: 'user', content: `<<<ACERVO-${s}>>>\n${descreverAcervo([ideia])}\n<<<FIM-ACERVO-${s}>>>` },
+    { role: 'user', content: `<<<ACERVO-${s}>>>\n${descreverAcervo([ideia])}\n<<<FIM-ACERVO-${s}>>>\n\nVocê é ${perfil.nome}: ${perfil.julga}` },
   ];
 }
 
-const texto = (v: unknown) => (typeof v === 'string' ? v.trim().slice(0, 300) : '');
+/** Sem o caractere nulo (o Postgres recusa em text) e sem surrogate solto, como em src/externo/entrada.ts. */
+const texto = (v: unknown) => (typeof v === 'string' ? v.replace(/\u0000/g, '').trim().slice(0, 300).toWellFormed() : '');
 
 /** Veredito fora dos três valores lança (o perfil fica sem resposta); nota inválida vira nula. */
 export function lerAvaliacao(dados: unknown): Avaliacao {

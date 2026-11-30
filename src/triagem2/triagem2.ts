@@ -8,11 +8,11 @@ import { somarUso, USO_ZERO, type Pedido, type Resposta, type Uso } from '../dee
 import { custoUsd, fatorHorario } from '../deepseek/custo.js';
 import { chamarJSON, ErroJSON } from '../deepseek/json.js';
 import { gastoHojeUsd } from '../fila/fila.js';
-import { lerIdeiaRevisao, MAX_HORAS_RANKING } from '../fila/revisao.js';
+import { lerIdeiaRevisao, MAX_HORAS_RANKING, rodadaDeHojeLiberou } from '../fila/revisao.js';
 import { escolherSufixo, novoSufixo } from '../motor/prompt.js';
 import { descreverAcervo } from '../rodada/texto.js';
 import { lerAjustesFila, lerAjustesTriagem2 } from '../web/ajustes.js';
-import { CORTE_PONTOS, lerAvaliacao, montarAvaliacao, resumir, type Avaliacao, type Voto } from './motor.js';
+import { CORTE_PONTOS, lerAvaliacao, MIN_RESPOSTAS, montarAvaliacao, resumir, type Avaliacao, type Voto } from './motor.js';
 import { GRUPOS, PERFIS, type Perfil } from './perfis.js';
 
 export type OrigemTriagem2 = 'ranking' | 'manual';
@@ -23,10 +23,12 @@ export type EstadoTriagem2 = {
   ligada: boolean; corte: number; gerando: boolean;
   /** O id da ideia pedida à mão, esperando o próximo tick. */
   pedidoManual: number | null;
-  /** Duas falhas seguidas: não tria sozinha até um pedido manual (ou religar em Ajustes). */
+  /** Duas falhas seguidas: não tria sozinha até um pedido manual (ou "Recomeçar" em Ajustes). */
   parado: boolean;
   /** A falha mais recente, só se for mais nova que a última pronta. */
   ultimaFalha: { em: string; motivo: string } | null;
+  /** Há pedido manual, ou a automática está ligada, e algo impede começar: o motivo curto para a tela. */
+  motivoEspera: string | null;
   perfis: Perfil[];
   grupos: { chave: string; nome: string }[];
   ideias: {
@@ -38,8 +40,12 @@ export type EstadoTriagem2 = {
   }[];
 };
 
-/** No máximo este tanto de triagens automáticas por dia (as pedidas à mão não contam). */
+/** No máximo este tanto de triagens automáticas por dia. */
 export const MAX_AUTOMATICAS_DIA = 10;
+/** No máximo este tanto de triagens pedidas à mão por dia (criadas hoje, em qualquer estado). */
+export const MAX_MANUAIS_DIA = 20;
+/** Parte do teto do dia que as triagens (automáticas e manuais somadas) podem gastar, além do teto geral. */
+export const FRACAO_TETO_TRIAGEM = 0.25;
 /** A ideia com triagem pronta nestes últimos dias não volta sozinha. */
 export const DIAS_ENTRE_TRIAGENS = 7;
 const MAX_TOKENS = 600;
@@ -52,35 +58,64 @@ export const MOTIVO_TRIAGEM2 = {
   gerando: 'já há uma triagem em andamento',
   rodada: 'rodada diária em andamento',
   fila: 'análise da fila em andamento',
-  ranking: 'ranking do acervo em andamento',
+  ranking: 'ranking sendo gerado',
   parado: 'parado depois de 2 falhas seguidas: só um pedido manual reabre',
   teto: 'teto do dia atingido',
+  parteTeto: 'parte da triagem no teto do dia já usada',
+  limiteManual: `limite de ${MAX_MANUAIS_DIA} avaliações manuais por dia`,
+  esperaRodada: 'as avaliações automáticas esperam a rodada de hoje',
   limite: `já foram ${MAX_AUTOMATICAS_DIA} triagens automáticas hoje`,
   nada: 'nada a triar',
   levado: 'outro processo levou o pedido',
   descartado: 'o pedido manual era de uma ideia que não está aberta: descartado',
+  ocupado: 'já há um pedido de avaliação esperando a vez',
 } as const;
 const semPreco = (m: string) => `sem preço cadastrado para ${m}: o teto não tem como ser conferido`;
+/** O motivo do tick, curto para a tela; null quando nada espera (desligada, nada a triar) ou já está rodando. */
+const ESPERA: Record<string, string> = {
+  [MOTIVO_TRIAGEM2.rodada]: MOTIVO_TRIAGEM2.rodada,
+  [MOTIVO_TRIAGEM2.fila]: MOTIVO_TRIAGEM2.fila,
+  [MOTIVO_TRIAGEM2.ranking]: MOTIVO_TRIAGEM2.ranking,
+  [MOTIVO_TRIAGEM2.parado]: 'parada depois de 2 falhas seguidas',
+  [MOTIVO_TRIAGEM2.teto]: MOTIVO_TRIAGEM2.teto,
+  [MOTIVO_TRIAGEM2.parteTeto]: MOTIVO_TRIAGEM2.parteTeto,
+  [MOTIVO_TRIAGEM2.limiteManual]: MOTIVO_TRIAGEM2.limiteManual,
+  [MOTIVO_TRIAGEM2.esperaRodada]: MOTIVO_TRIAGEM2.esperaRodada,
+  [MOTIVO_TRIAGEM2.limite]: `limite de ${MAX_AUTOMATICAS_DIA} avaliações automáticas por dia`,
+};
+const textoEspera = (motivo: string, rapido: string) => (motivo === semPreco(rapido) ? `sem preço cadastrado para ${rapido}` : ESPERA[motivo] ?? null);
 
 const num = (v: unknown) => (v == null ? null : Number(v));
 const iso = (v: unknown) => (v == null ? null : new Date(v as string).toISOString());
 /** O pedido manual gravado: o id da ideia, ou null. */
 const idPedido = (v: unknown) => (typeof v === 'string' && /^\d{1,15}$/.test(v) && Number(v) > 0 ? Number(v) : null);
+/** "Hoje" de uma coluna, no dia de São Paulo, comparado no banco. */
+const deHoje = (tx: Sql, coluna: string, quando: Date) =>
+  tx`(${tx(coluna)} AT TIME ZONE 'America/Sao_Paulo')::date = (${quando}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date`;
 
-/** Grava o pedido manual (vale com o ajuste desligado e abaixo do corte). Falso se a ideia não existe ou está morta. */
-export async function pedirTriagem2(sql: Sql, ideiaId: number): Promise<boolean> {
-  const [l] = await sql`
-    UPDATE ajuste SET valor = ${String(ideiaId)}
-    WHERE chave = 'triagem2_pedido' AND EXISTS (SELECT 1 FROM ideia WHERE id = ${ideiaId} AND estado <> 'morta') RETURNING chave`;
-  if (l) return true;
-  const [i] = await sql`SELECT 1 FROM ideia WHERE id = ${ideiaId} AND estado <> 'morta'`;
-  if (!i) return false;
-  // A linha do ajuste sumiu (só por mão no banco): recria.
-  await sql`INSERT INTO ajuste (chave, valor) VALUES ('triagem2_pedido', ${String(ideiaId)}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;
-  return true;
+export type ResultadoPedido = 'aceito' | 'inexistente' | 'ocupado';
+
+/**
+ * Grava o pedido manual (vale com o ajuste desligado e abaixo do corte). Idempotente: o mesmo pedido de novo, ou o de
+ * uma ideia que já está gerando, é aceito sem gravar nada. Um pedido esperando não é trocado por outro ('ocupado'):
+ * repetir o POST em laço não enfileira triagem atrás de triagem.
+ */
+export async function pedirTriagem2(sql: Sql, ideiaId: number): Promise<ResultadoPedido> {
+  return sql.begin(async (tx) => {
+    const [p] = await tx`SELECT valor FROM ajuste WHERE chave = 'triagem2_pedido' FOR UPDATE`;
+    const [i] = await tx`SELECT 1 FROM ideia WHERE id = ${ideiaId} AND estado <> 'morta'`;
+    if (!i) return 'inexistente';
+    const atual = idPedido(p?.valor);
+    if (atual === ideiaId) return 'aceito';
+    const [g] = await tx`SELECT 1 FROM triagem2 WHERE ideia_id = ${ideiaId} AND estado = 'gerando'`;
+    if (g) return 'aceito';
+    if (atual != null) return 'ocupado';
+    await tx`INSERT INTO ajuste (chave, valor) VALUES ('triagem2_pedido', ${String(ideiaId)}) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor`;
+    return 'aceito';
+  }) as Promise<ResultadoPedido>;
 }
 
-/** Últimas conclusões (pronta ou falhou), sem as de reinício, depois da última vez que o dono religou em Ajustes. */
+/** Últimas conclusões (pronta ou falhou), sem as de reinício, depois da última vez que o dono mandou recomeçar. */
 function ultimasConclusoes(tx: Sql, n: number, antesDe: number | null = null) {
   return tx`
     SELECT estado FROM triagem2
@@ -95,20 +130,88 @@ async function duasFalhasSeguidas(tx: Sql): Promise<boolean> {
   return ultimas.length === 2 && ultimas.every((u) => u.estado === 'falhou');
 }
 
-/** Parado: duas falhas seguidas e nenhum pedido manual esperando (o pedido reabre). */
-export async function triagem2Parada(sql: Sql): Promise<boolean> {
+/** Parado (duas falhas seguidas e nenhum pedido manual esperando, que reabriria) e o motivo da última falha. */
+export async function lerParadaTriagem2(sql: Sql): Promise<{ parado: boolean; motivo: string }> {
   const [p] = await sql`SELECT valor FROM ajuste WHERE chave = 'triagem2_pedido'`;
-  return idPedido(p?.valor) == null && (await duasFalhasSeguidas(sql));
+  const parado = idPedido(p?.valor) == null && (await duasFalhasSeguidas(sql));
+  if (!parado) return { parado, motivo: '' };
+  const [f] = await sql`SELECT coalesce(motivo, '') motivo FROM triagem2 WHERE estado = 'falhou' ORDER BY id DESC LIMIT 1`;
+  return { parado, motivo: (f?.motivo ?? '') as string };
+}
+
+type Escolha = { ideiaId: number; origem: OrigemTriagem2; rankingId: number | null; pontos: number | null };
+
+/**
+ * O que impede triar agora, na ordem do contrato; senão, o que triar. O tick roda fora e de novo dentro da
+ * reivindicação (com o pedido travado): tudo que outra instância pode ter mudado no meio é conferido outra vez.
+ */
+async function avaliarTriagem2(tx: Sql, quando: Date, rapido: string): Promise<{ motivo: string } | Escolha> {
+  const { ligada } = await lerAjustesTriagem2(tx);
+  const [l] = await tx`
+    SELECT
+      coalesce((SELECT valor FROM ajuste WHERE chave = 'triagem2_pedido'), '') pedido,
+      (SELECT count(*)::int FROM triagem2 WHERE estado = 'gerando') gerando,
+      (SELECT count(*)::int FROM rodada WHERE estado IN ${tx(EM_ANDAMENTO)}) rodadas,
+      (SELECT count(*)::int FROM fila_analise WHERE estado = 'analisando') analisando,
+      (SELECT count(*)::int FROM ranking WHERE estado = 'gerando') ranking,
+      (SELECT coalesce(sum(custo_usd), 0) FROM triagem2 WHERE ${deHoje(tx, 'criada_em', quando)}) gasto_triagens,
+      (SELECT count(*)::int FROM triagem2 WHERE origem = 'manual' AND ${deHoje(tx, 'criada_em', quando)}) manuais_hoje,
+      (SELECT count(*)::int FROM triagem2 WHERE origem = 'ranking' AND ${deHoje(tx, 'criada_em', quando)}) automaticas_hoje`;
+  const pedida = idPedido(l.pedido);
+  if (pedida == null && !ligada) return { motivo: MOTIVO_TRIAGEM2.desligada };
+  if (l.gerando > 0) return { motivo: MOTIVO_TRIAGEM2.gerando };
+  if (l.rodadas > 0) return { motivo: MOTIVO_TRIAGEM2.rodada };
+  if (l.analisando > 0) return { motivo: MOTIVO_TRIAGEM2.fila };
+  if (l.ranking > 0) return { motivo: MOTIVO_TRIAGEM2.ranking };
+  // Proteção de gasto: duas falhas seguidas só reabrem por pedido do dono.
+  if (pedida == null && (await duasFalhasSeguidas(tx))) return { motivo: MOTIVO_TRIAGEM2.parado };
+  // O teto do dia e a parte dele que é da triagem valem também para o pedido do dono.
+  const teto = (await lerAjustesFila(tx)).tetoUsdDia;
+  if ((await gastoHojeUsd(tx, quando)) >= teto) return { motivo: MOTIVO_TRIAGEM2.teto };
+  if (Number(l.gasto_triagens) >= teto * FRACAO_TETO_TRIAGEM) return { motivo: MOTIVO_TRIAGEM2.parteTeto };
+  // Sem preço o gasto não é medido e o teto não teria como parar a triagem: não começa.
+  if (!(await repo.precoVigente(tx, rapido))) return { motivo: semPreco(rapido) };
+
+  if (pedida != null) {
+    // Um pedido barrado pelo limite fica esperando (e segura a automática, que gastaria no lugar dele).
+    if (l.manuais_hoje >= MAX_MANUAIS_DIA) return { motivo: MOTIVO_TRIAGEM2.limiteManual };
+    // Os pontos do último ranking pronto, se a ideia está nele.
+    const [r] = await tx`
+      SELECT r.id, ri.pontos FROM (SELECT id FROM ranking WHERE estado = 'pronto' ORDER BY id DESC LIMIT 1) r
+      JOIN ranking_ideia ri ON ri.ranking_id = r.id AND ri.ideia_id = ${pedida}`;
+    return { ideiaId: pedida, origem: 'manual', rankingId: r ? Number(r.id) : null, pontos: r ? num(r.pontos) : null };
+  }
+  // A automática espera a rodada do dia, como as revisões da fila (o pedido do dono não espera).
+  if (!(await rodadaDeHojeLiberou(tx, quando))) return { motivo: MOTIVO_TRIAGEM2.esperaRodada };
+  if (l.automaticas_hoje >= MAX_AUTOMATICAS_DIA) return { motivo: MOTIVO_TRIAGEM2.limite };
+  // Dia e horas comparados no banco, no fuso de São Paulo.
+  const [e] = await tx`
+    SELECT r.id ranking_id, ri.ideia_id, ri.pontos
+    FROM (SELECT id, concluido_em FROM ranking WHERE estado = 'pronto' ORDER BY id DESC LIMIT 1) r
+    JOIN ranking_ideia ri ON ri.ranking_id = r.id
+    JOIN ideia i ON i.id = ri.ideia_id
+    WHERE r.concluido_em > ${quando}::timestamptz - make_interval(hours => ${MAX_HORAS_RANKING})
+      AND ri.pontos > ${CORTE_PONTOS} AND i.estado <> 'morta'
+      AND NOT EXISTS (
+        SELECT 1 FROM triagem2 t WHERE t.ideia_id = ri.ideia_id AND t.estado = 'pronta'
+          AND t.criada_em > ${quando}::timestamptz - make_interval(days => ${DIAS_ENTRE_TRIAGENS}))
+      AND NOT EXISTS (SELECT 1 FROM triagem2 t WHERE t.ideia_id = ri.ideia_id AND ${deHoje(tx, 't.criada_em', quando)})
+    ORDER BY ri.posicao LIMIT 1`;
+  if (!e) return { motivo: MOTIVO_TRIAGEM2.nada };
+  return { ideiaId: Number(e.ideia_id), origem: 'ranking', rankingId: Number(e.ranking_id), pontos: num(e.pontos) };
 }
 
 const CONTAGEM_NULA: Contagens = { avancam: null, ressalvas: null, barram: null, semResposta: null };
 
-export async function lerEstadoTriagem2(sql: Sql): Promise<EstadoTriagem2> {
+/** `rapido` é o modelo das chamadas (para conferir o preço no `motivoEspera`). */
+export async function lerEstadoTriagem2(sql: Sql, op: { rapido: string; agora?: Date }): Promise<EstadoTriagem2> {
+  const quando = op.agora ?? new Date();
   const { ligada } = await lerAjustesTriagem2(sql);
   const [l] = await sql`
     SELECT EXISTS (SELECT 1 FROM triagem2 WHERE estado = 'gerando') gerando,
            (SELECT valor FROM ajuste WHERE chave = 'triagem2_pedido') pedido,
            (SELECT max(id) FROM triagem2 WHERE estado = 'pronta') ultima_pronta`;
+  const pedido = idPedido(l.pedido);
   const [falha] = await sql`
     SELECT coalesce(concluida_em, criada_em) em, coalesce(motivo, '') motivo FROM triagem2
     WHERE estado = 'falhou' AND id > ${l.ultima_pronta ?? 0} ORDER BY id DESC LIMIT 1`;
@@ -150,25 +253,31 @@ export async function lerEstadoTriagem2(sql: Sql): Promise<EstadoTriagem2> {
   const vistas = new Set(acima.map((r) => Number(r.ideia_id)));
   // As de fora do corte que têm triagem: depois, da triagem mais recente para a mais antiga.
   const fora = ultimas.filter((t) => !vistas.has(Number(t.ideia_id))).sort((a, b) => Number(b.id) - Number(a.id));
+  for (const t of fora) vistas.add(Number(t.ideia_id));
+  // A ideia do pedido manual, mesmo fora do corte e nunca triada: a tela precisa de onde mostrar "pedido feito".
+  const [pedida] = pedido != null && !vistas.has(pedido) ? await sql`SELECT id, titulo, estado FROM ideia WHERE id = ${pedido}` : [];
+  const linhaFora = (id: number, titulo: string, estadoIdeia: string, t: (typeof ultimas)[number] | undefined) => {
+    const r = noRanking.get(id);
+    return { ideiaId: id, titulo, estadoIdeia, posicao: r ? r.posicao : null, pontos: r ? num(r.pontos) : null, triagem: triagem(t) };
+  };
+  const a = await avaliarTriagem2(sql, quando, op.rapido);
   return {
-    ligada, corte: CORTE_PONTOS, gerando: Boolean(l.gerando), pedidoManual: idPedido(l.pedido),
-    parado: idPedido(l.pedido) == null && (await duasFalhasSeguidas(sql)),
+    ligada, corte: CORTE_PONTOS, gerando: Boolean(l.gerando), pedidoManual: pedido,
+    parado: pedido == null && (await duasFalhasSeguidas(sql)),
     ultimaFalha: falha ? { em: iso(falha.em)!, motivo: falha.motivo as string } : null,
+    motivoEspera: 'motivo' in a ? textoEspera(a.motivo, op.rapido) : null,
     perfis: PERFIS.map((p) => ({ ...p })),
     grupos: GRUPOS.map((g) => ({ ...g })),
     ideias: [
       ...acima.map((r) => ({
         ideiaId: Number(r.ideia_id), titulo: r.titulo, estadoIdeia: r.estado, posicao: r.posicao, pontos: num(r.pontos), triagem: triagem(porIdeia.get(Number(r.ideia_id))),
       })),
-      ...fora.map((t) => {
-        const r = noRanking.get(Number(t.ideia_id));
-        return { ideiaId: Number(t.ideia_id), titulo: t.titulo, estadoIdeia: t.estado_ideia, posicao: r ? r.posicao : null, pontos: r ? num(r.pontos) : null, triagem: triagem(t) };
-      }),
+      ...(pedida ? [linhaFora(Number(pedida.id), pedida.titulo, pedida.estado, undefined)] : []),
+      ...fora.map((t) => linhaFora(Number(t.ideia_id), t.titulo, t.estado_ideia, t)),
     ],
   };
 }
 
-type Escolha = { ideiaId: number; origem: OrigemTriagem2; rankingId: number | null; pontos: number | null };
 type Reivindicada = { id: number; ideiaId: number; origem: OrigemTriagem2 };
 
 export function criarTriagem2(dep: {
@@ -189,70 +298,15 @@ export function criarTriagem2(dep: {
 
   const custo = async (uso: Uso) => custoUsd(uso, await repo.precoVigente(sql, modelos.rapido), fatorHorario(agora()));
 
-  /**
-   * O que impede triar agora, na ordem do contrato; senão, o que triar. Roda fora e de novo dentro da reivindicação
-   * (com o pedido travado): tudo que outra instância pode ter mudado no meio é conferido outra vez.
-   */
-  async function avaliar(tx: Sql, quando: Date): Promise<{ motivo: string } | Escolha> {
-    const { ligada } = await lerAjustesTriagem2(tx);
-    const [l] = await tx`
-      SELECT
-        coalesce((SELECT valor FROM ajuste WHERE chave = 'triagem2_pedido'), '') pedido,
-        (SELECT count(*)::int FROM triagem2 WHERE estado = 'gerando') gerando,
-        (SELECT count(*)::int FROM rodada WHERE estado IN ${tx(EM_ANDAMENTO)}) rodadas,
-        (SELECT count(*)::int FROM fila_analise WHERE estado = 'analisando') analisando,
-        (SELECT count(*)::int FROM ranking WHERE estado = 'gerando') ranking`;
-    const pedida = idPedido(l.pedido);
-    if (pedida == null && !ligada) return { motivo: MOTIVO_TRIAGEM2.desligada };
-    if (l.gerando > 0) return { motivo: MOTIVO_TRIAGEM2.gerando };
-    if (l.rodadas > 0) return { motivo: MOTIVO_TRIAGEM2.rodada };
-    if (l.analisando > 0) return { motivo: MOTIVO_TRIAGEM2.fila };
-    if (l.ranking > 0) return { motivo: MOTIVO_TRIAGEM2.ranking };
-    // Proteção de gasto: duas falhas seguidas só reabrem por pedido do dono.
-    if (pedida == null && (await duasFalhasSeguidas(tx))) return { motivo: MOTIVO_TRIAGEM2.parado };
-    // O teto do dia vale também para o pedido do dono: 20 chamadas pagas por ideia.
-    if ((await gastoHojeUsd(tx, quando)) >= (await lerAjustesFila(tx)).tetoUsdDia) return { motivo: MOTIVO_TRIAGEM2.teto };
-    // Sem preço o gasto não é medido e o teto não teria como parar a triagem: não começa.
-    if (!(await repo.precoVigente(tx, modelos.rapido))) return { motivo: semPreco(modelos.rapido) };
-
-    // Os pontos do último ranking pronto (se a ideia está nele), para a triagem pedida à mão.
-    if (pedida != null) {
-      const [r] = await tx`
-        SELECT r.id, ri.pontos FROM (SELECT id FROM ranking WHERE estado = 'pronto' ORDER BY id DESC LIMIT 1) r
-        JOIN ranking_ideia ri ON ri.ranking_id = r.id AND ri.ideia_id = ${pedida}`;
-      return { ideiaId: pedida, origem: 'manual', rankingId: r ? Number(r.id) : null, pontos: r ? num(r.pontos) : null };
-    }
-    // Dia e horas comparados no banco, no fuso de São Paulo.
-    const [hoje] = await tx`
-      SELECT count(*)::int n FROM triagem2
-      WHERE origem = 'ranking'
-        AND (criada_em AT TIME ZONE 'America/Sao_Paulo')::date = (${quando}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date`;
-    if (hoje.n >= MAX_AUTOMATICAS_DIA) return { motivo: MOTIVO_TRIAGEM2.limite };
-    const [e] = await tx`
-      SELECT r.id ranking_id, ri.ideia_id, ri.pontos
-      FROM (SELECT id, concluido_em FROM ranking WHERE estado = 'pronto' ORDER BY id DESC LIMIT 1) r
-      JOIN ranking_ideia ri ON ri.ranking_id = r.id
-      JOIN ideia i ON i.id = ri.ideia_id
-      WHERE r.concluido_em > ${quando}::timestamptz - make_interval(hours => ${MAX_HORAS_RANKING})
-        AND ri.pontos > ${CORTE_PONTOS} AND i.estado <> 'morta'
-        AND NOT EXISTS (
-          SELECT 1 FROM triagem2 t WHERE t.ideia_id = ri.ideia_id AND t.estado = 'pronta'
-            AND t.criada_em > ${quando}::timestamptz - make_interval(days => ${DIAS_ENTRE_TRIAGENS}))
-        AND NOT EXISTS (
-          SELECT 1 FROM triagem2 t WHERE t.ideia_id = ri.ideia_id
-            AND (t.criada_em AT TIME ZONE 'America/Sao_Paulo')::date = (${quando}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date)
-      ORDER BY ri.posicao LIMIT 1`;
-    if (!e) return { motivo: MOTIVO_TRIAGEM2.nada };
-    return { ideiaId: Number(e.ideia_id), origem: 'ranking', rankingId: Number(e.ranking_id), pontos: num(e.pontos) };
-  }
-
   async function gerar(r: Reivindicada, gasto: { uso: Uso }) {
     const ideia = await lerIdeiaRevisao(sql, r.ideiaId);
     if (!ideia || ideia.estado === 'morta') throw new Error('a ideia foi morta (ou apagada) antes de a triagem começar');
     const { contextoDono } = await lerAjustesRodada(sql);
     const sufixo = escolherSufixo([descreverAcervo([ideia]), contextoDono], sortear(), sortear);
     // allSettled: se um perfil cair com erro da API, o gasto dos outros, que ainda estavam no ar, é somado antes de decidir.
-    // Uma tentativa por perfil (sem a segunda do chamarJSON): no máximo 20 chamadas pagas por ideia.
+    // Uma chamada ao cliente por perfil (sem a segunda tentativa de formato do chamarJSON): 20 por ideia. Cada uma pode
+    // virar duas requisições cobradas, porque o `cliente.chamar` reenvia com o dobro de tokens quando a resposta vem
+    // cortada (ou vazia): o máximo real é de 40 requisições pagas por triagem, e o uso das duas entra no custo.
     const resultados = await Promise.allSettled(
       PERFIS.map(async (p): Promise<Avaliacao | null> => {
         try {
@@ -278,7 +332,13 @@ export function criarTriagem2(dep: {
       const a = x.status === 'fulfilled' ? x.value : null;
       return { perfil: p.chave, grupo: p.grupo, veredito: a?.veredito ?? null, nota: a?.nota ?? null, objecao: a ? a.objecao : null, mudaria: a ? a.mudaria : null };
     });
-    if (votos.every((v) => v.veredito == null)) throw new Error('nenhum perfil respondeu no formato');
+    const responderam = votos.filter((v) => v.veredito != null).length;
+    if (!responderam) throw new Error('nenhum perfil respondeu no formato');
+    // Abaixo do mínimo de respostas com perfil caído por erro da API: a queda não pode barrar a ideia (nem contar como
+    // pronta e zerar a proteção das duas falhas). Abaixo do mínimo só por formato, vale o resumo (barrada).
+    if (responderam < MIN_RESPOSTAS && caidas.length > 0) {
+      throw new Error(`só ${responderam} de ${PERFIS.length} perfis responderam no formato (${caidas.length} caíram por erro da IA)`);
+    }
     await concluir(r, votos, await custo(gasto.uso));
   }
 
@@ -342,7 +402,7 @@ export function criarTriagem2(dep: {
         ultimaMinha = null;
       }
       const quando = agora();
-      const a = await avaliar(sql, quando);
+      const a = await avaliarTriagem2(sql, quando, modelos.rapido);
       if ('motivo' in a) return a.motivo;
       // Reivindica numa transação, com o pedido travado: quem chega depois espera e avalia de novo lá dentro (outra
       // instância pode ter triado a ideia ou começado algo no meio). O índice único segura a segunda "gerando".
@@ -357,7 +417,7 @@ export function criarTriagem2(dep: {
             return { motivo: MOTIVO_TRIAGEM2.descartado };
           }
         }
-        const e = await avaliar(tx as unknown as Sql, quando);
+        const e = await avaliarTriagem2(tx as unknown as Sql, quando, modelos.rapido);
         if ('motivo' in e) return e;
         const [l] = await tx`
           INSERT INTO triagem2 (ideia_id, ranking_id, pontos, origem, estado, criada_em)
@@ -379,9 +439,11 @@ export function criarTriagem2(dep: {
   return {
     tick,
 
-    /** Grava o pedido manual: a ideia precisa existir e estar aberta. Quem tria é o tick. */
+    /** Grava o pedido manual: a ideia precisa existir e estar aberta, e não pode haver pedido de outra esperando. */
     async pedir(ideiaId: number): Promise<{ pedido: true } | { erro: string }> {
-      return (await pedirTriagem2(sql, ideiaId)) ? { pedido: true } : { erro: `a ideia ${ideiaId} não existe ou está morta` };
+      const r = await pedirTriagem2(sql, ideiaId);
+      if (r === 'aceito') return { pedido: true };
+      return { erro: r === 'ocupado' ? MOTIVO_TRIAGEM2.ocupado : `a ideia ${ideiaId} não existe ou está morta` };
     },
 
     /**
@@ -390,6 +452,8 @@ export function criarTriagem2(dep: {
      */
     async recuperar(): Promise<number> {
       return sql.begin(async (tx) => {
+        // `custo_usd` fica nulo (não zero): o uso das chamadas que já tinham voltado estava só na memória do processo
+        // que caiu (`gasto.uso` no `disparar`), e nada no banco permite reconstruir esse número. Fica de fora do teto.
         const presas = await tx`
           UPDATE triagem2 SET estado = 'falhou', motivo = ${REINICIO}, concluida_em = ${agora()} WHERE estado = 'gerando' RETURNING id, ideia_id, origem`;
         for (const p of presas) {
@@ -402,7 +466,7 @@ export function criarTriagem2(dep: {
       }) as Promise<number>;
     },
 
-    estado: () => lerEstadoTriagem2(sql),
+    estado: () => lerEstadoTriagem2(sql, { rapido: modelos.rapido, agora: agora() }),
 
     /** Espera a triagem em andamento (para os testes). */
     async aguardar() {

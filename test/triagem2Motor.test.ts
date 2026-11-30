@@ -26,10 +26,14 @@ describe('perfis', () => {
 });
 
 describe('montarAvaliacao', () => {
-  it('começa com o perfil, diz que avalia sozinho, põe a ideia entre os marcadores e pede o JSON', () => {
+  it('system igual para os 20 perfis (prefixo comum para o cache); o perfil vem no user, depois da ideia', () => {
     const [sys, user] = montarAvaliacao(PERFIS[1], ideia(), 'sou dev solo', 'abc123');
     expect(sys.role).toBe('system');
-    expect(sys.content.startsWith('Segunda triagem. Você é Gestor de PME que controla orçamento: Cabe no caixa do mês? Compara com o que já paga.')).toBe(true);
+    expect(sys.content.startsWith('Segunda triagem.')).toBe(true);
+    for (const p of PERFIS) expect(montarAvaliacao(p, ideia(), 'sou dev solo', 'abc123')[0]).toEqual(sys);
+    expect(montarAvaliacao(PERFIS[0], ideia(), 'sou dev solo', 'abc123')[0].content).toBe(sys.content);
+    expect(sys.content).not.toContain('Gestor de PME');
+    expect(user.content.endsWith('<<<FIM-ACERVO-abc123>>>\n\nVocê é Gestor de PME que controla orçamento: Cabe no caixa do mês? Compara com o que já paga.')).toBe(true);
     expect(sys.content).toMatch(/sozinho/);
     expect(sys.content).toMatch(/discordar dos outros é o esperado/i);
     expect(sys.content).toMatch(/nunca invente número, empresa ou fonte/);
@@ -40,7 +44,7 @@ describe('montarAvaliacao', () => {
     expect(user.role).toBe('user');
     expect(user.content.startsWith('<<<ACERVO-abc123>>>\n[ideia #7 · nova · força 3] Diagnóstico pago')).toBe(true);
     expect(user.content).toContain('- curador · nasceu: item do dia');
-    expect(user.content.endsWith('<<<FIM-ACERVO-abc123>>>')).toBe(true);
+    expect(user.content.split('<<<FIM-ACERVO-abc123>>>')).toHaveLength(2);
   });
 
   it('ideia maliciosa fica dentro dos marcadores, e o system não a cita', () => {
@@ -65,6 +69,13 @@ describe('lerAvaliacao', () => {
     expect(r.objecao).toHaveLength(300);
     expect(r.mudaria).toHaveLength(300);
     expect(lerAvaliacao({ veredito: 'ressalva' })).toEqual({ veredito: 'ressalva', nota: null, objecao: '', mudaria: '' });
+  });
+
+  it('tira o caractere nulo e conserta surrogate solto', () => {
+    const r = lerAvaliacao({ veredito: 'avanca', nota: 5, objecao: 'ca\u0000ro', mudaria: 'meio \ud800 solto' });
+    expect(r.objecao).toBe('caro');
+    expect(r.mudaria).toBe('meio � solto');
+    expect(r.mudaria.isWellFormed()).toBe(true);
   });
 
   it('veredito fora dos três valores lança', () => {
