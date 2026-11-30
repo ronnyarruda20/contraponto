@@ -200,6 +200,15 @@ export function criarPalco({ palco, fios, membros, reduzido = false }) {
         if (!reduzido && !document.hidden) fio(falante, id);
       }
     },
+    // Troca a cor de uma voz no meio da conversa (a triagem pinta cada perfil pelo veredito que ele deu).
+    cor(id, hex) {
+      const o = orbes.get(id);
+      if (!o || !hex) return;
+      o.m = { ...o.m, cor: hex };
+      o.el.style.setProperty('--cor', hex);
+      classes();
+      aplicar();
+    },
     calor(porId) {
       for (const [id, o] of orbes) {
         if (porId[id] == null) o.el.style.removeProperty('--op');

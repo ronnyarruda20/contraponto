@@ -2,9 +2,10 @@
 // sozinha as salas gravadas, em laço, sem chamar a IA. Tudo por textContent.
 import { revelar } from '/palco/efeitos.js';
 import { criarPalco } from '/palco/motor.js';
-import { colunas, contagem, dataCurta, dinheiroCurto, ehRevisao, esperaDaFila, estadoDaFila, filaTemConteudo, rotuloDoItem, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
+import { MAX_REPRISES, colunas, contagem, dataCurta, dinheiroCurto, ehRevisao, esperaDaFila, estadoDaFila, filaTemConteudo, rotuloDoItem, falasDeReprise, filaDeReprise, notaCurta, salasAoVivo, tempoDeLeitura } from '/palco/roteiro.js';
 import { calor, citados } from '/palco/texto.js';
 import { criarVoz } from '/palco/voz.js';
+import { lerTriagem, roteiroDaTriagem, triagensProntas } from '/palco/triagem.js';
 import { estadoDoRanking, lerRanking, pontosTexto, primeiras, semAnterior, setaDe } from '/palco/ranking.js';
 
 const INTERVALO_SALAS_MS = 5_000;
@@ -43,14 +44,19 @@ function arrumarMosaico() {
 }
 
 // ---- Uma sala na tela: selo, título, palco e a fala atual.
-function criarTela(sala, modo) {
+// Cor de cada veredito da segunda triagem: o orbe do perfil fica pintado assim depois que ele fala.
+const COR_VEREDITO = { avanca: '#3EE68B', ressalva: '#FFB547', barra: '#FF4D6D' };
+
+// op: selo e link próprios, disposição do palco, classe extra e `aceso` (quem já falou não apaga).
+// A triagem usa todos.
+function criarTela(sala, modo, op = {}) {
   const membros = sala.membros.map((m) => ({ id: m.id, nome: m.nome, papel: m.papel, cor: CORES[m.ordem % CORES.length] }));
   const porId = Object.fromEntries(membros.map((m) => [m.id, m]));
-  const caixa = el('article', 'tela vidro ' + modo);
+  const caixa = el('article', 'tela vidro ' + modo + (op.classe ? ' ' + op.classe : ''));
   const cab = el('header', 'tela-cab');
-  const selo = el('span', 'tela-selo mono', modo === 'vivo' ? 'ao vivo' : 'reprise de ' + dataCurta(sala.criadaEm));
+  const selo = el('span', 'tela-selo mono', op.selo ?? (modo === 'vivo' ? 'ao vivo' : 'reprise de ' + dataCurta(sala.criadaEm)));
   const titulo = el('a', 'tela-titulo', sala.titulo);
-  titulo.href = '/salas/' + Number(sala.id);
+  titulo.href = op.link ?? '/salas/' + Number(sala.id);
   cab.append(selo, titulo);
   const palcoEl = el('div', 'palco'), fios = svg('svg', 'palco-fios');
   fios.setAttribute('aria-hidden', 'true');
@@ -62,12 +68,14 @@ function criarTela(sala, modo) {
   mosaico.append(caixa);
   arrumarMosaico();
   const palco = criarPalco({ palco: palcoEl, fios, membros, reduzido });
+  if (op.disposicao) palco.disposicao(op.disposicao);
   const ditas = [];
   let revelando = null;
 
   return {
     id: sala.id,
     indiceDe: (salaMembroId) => membros.findIndex((m) => m.id === salaMembroId),
+    tingir(salaMembroId, cor) { if (porId[salaMembroId]) { porId[salaMembroId].cor = cor; palco.cor(salaMembroId, cor); } },
     falada(sim) { caixa.classList.toggle('falada', sim); },
     // Mostra uma fala. Devolve uma promessa que cumpre quando o texto termina de aparecer.
     fala(f, animar) {
@@ -83,7 +91,7 @@ function criarTela(sala, modo) {
       if (deMembro && f.estado === 'ok') {
         ditas.push(f.salaMembroId);
         const porMembro = {};
-        ditas.forEach((id, i) => { porMembro[id] = calor(ditas.length - 1 - i); });
+        ditas.forEach((id, i) => { porMembro[id] = op.aceso ? 0.95 : calor(ditas.length - 1 - i); });
         palco.calor(porMembro);
       }
       if (deMembro && animar) { palco.falando(f.salaMembroId); palco.citar(marcas.map((m) => m.id)); }
@@ -208,14 +216,12 @@ function novaReprise() {
   return ctl;
 }
 
-async function tocarSala(id, ctl) {
-  const { sala, falas } = await api('/api/salas/' + id);
-  if (ctl.cancelada) return;
-  const roteiro = falasDeReprise(falas);
-  if (!roteiro.length) return;
-  ctl.tela = criarTela(sala, 'reprise');
+// Toca uma lista de falas na tela da reprise, uma por vez: quem vai falar "pensa", a fala nasce, e a
+// seguinte espera a voz (com som) ou o tempo de leitura (sem som).
+async function tocarFalas(ctl, roteiro) {
   for (const f of roteiro) {
     if (ctl.cancelada) return;
+    if (f.veredito && COR_VEREDITO[f.veredito]) ctl.tela.tingir(f.salaMembroId, COR_VEREDITO[f.veredito]);
     if (f.autorTipo === 'membro' && f.salaMembroId) { ctl.tela.pensando(f.salaMembroId, f.autorNome); await ctl.dormir(PENSANDO_MS); }
     if (ctl.cancelada) return;
     let solta = null;
@@ -225,6 +231,15 @@ async function tocarSala(id, ctl) {
     if (voz.ligada) { ctl.tela.falada(true); await voz.falar(f.autorTipo === 'membro' ? ctl.tela.indiceDe(f.salaMembroId) : -1, f.texto); await ctl.dormir(600); }
     else { ctl.tela.falada(false); await ctl.dormir(tempoDeLeitura(f.texto)); }
   }
+}
+
+async function tocarSala(id, ctl) {
+  const { sala, falas } = await api('/api/salas/' + id);
+  if (ctl.cancelada) return;
+  const roteiro = falasDeReprise(falas);
+  if (!roteiro.length) return;
+  ctl.tela = criarTela(sala, 'reprise');
+  await tocarFalas(ctl, roteiro);
   if (ctl.cancelada) return;
   const s = await api(`/api/salas/${id}/sintese`).catch(() => null);
   if (ctl.cancelada) return;
@@ -238,16 +253,67 @@ async function tocarSala(id, ctl) {
   ctl.tela = null;
 }
 
+// A segunda triagem no palco: os 20 perfis não conversam (avaliam em separado), então isto é sempre a
+// leitura de um resultado pronto. Cada perfil vem à frente e dá o veredito, a nota e a objeção; os orbes
+// ficam agrupados nos quatro grupos. `nova` = acabou de sair enquanto a tela estava aberta.
+async function tocarTriagem(ideia, ctl, nova) {
+  const rot = roteiroDaTriagem(ideia, triagens?.perfis, triagens?.grupos);
+  if (!rot || ctl.cancelada) return;
+  ctl.tela = criarTela(rot.sala, 'reprise', {
+    selo: nova ? 'segunda triagem · acabou de sair' : 'segunda triagem de ' + dataCurta(rot.sala.criadaEm),
+    link: rot.link, disposicao: 'constelacao', classe: 'triagem', aceso: true,
+  });
+  await tocarFalas(ctl, rot.falas);
+  if (ctl.cancelada) return;
+  ctl.tela.veredito(rot.desfecho, rot.media);
+  if (voz.ligada) { await voz.falar(-1, 'Resultado da segunda triagem. ' + rot.desfecho); await ctl.dormir(1500); } else await ctl.dormir(VEREDITO_MS);
+  ctl.tela?.fechar();
+  ctl.tela = null;
+}
+
+// A reprise alterna uma sala gravada e uma triagem pronta. Triagem que acabou de sair passa na frente.
 async function tocarReprises(ctl) {
   while (!ctl.cancelada) {
-    const gravadas = filaDeReprise(salas);
-    if (!gravadas.length && !fila) $('#vazio').textContent = 'Nenhuma sala gravada ainda. A tela começa sozinha quando houver a primeira.';
-    if (!gravadas.length) { await ctl.dormir(10_000); continue; }
-    for (const id of gravadas) {
+    if (triagemNova) {
+      const ideia = triagemNova;
+      triagemNova = null;
+      try { await tocarTriagem(ideia, ctl, true); } catch { await ctl.dormir(5_000); }
+      continue;
+    }
+    const gravadas = filaDeReprise(salas), prontas = triagensProntas(triagens).slice(0, MAX_REPRISES);
+    if (!gravadas.length && !prontas.length && !fila) $('#vazio').textContent = 'Nenhuma sala gravada ainda. A tela começa sozinha quando houver a primeira.';
+    if (!gravadas.length && !prontas.length) { await ctl.dormir(10_000); continue; }
+    for (let k = 0; k < Math.max(gravadas.length, prontas.length); k++) {
       if (ctl.cancelada) return;
-      try { await tocarSala(id, ctl); } catch { await ctl.dormir(5_000); }
+      if (triagemNova) break;
+      if (gravadas[k] != null) try { await tocarSala(gravadas[k], ctl); } catch { await ctl.dormir(5_000); }
+      if (ctl.cancelada) return;
+      if (triagemNova) break;
+      if (prontas[k]) try { await tocarTriagem(prontas[k], ctl, false); } catch { await ctl.dormir(5_000); }
     }
   }
+}
+
+// De tempos em tempos, lê as triagens. A que ficar pronta com a tela aberta entra na frente da reprise
+// (se nada estiver ao vivo). Enquanto a rota não existir (404), a reprise segue só com as salas.
+let triagens = null, triagensVistas = null, triagemNova = null, triagemLidaEm = 0, triagemExiste = true;
+async function lerTriagens() {
+  if (document.hidden) return;
+  const ativo = triagens?.gerando || triagens?.pedidoManual != null;
+  if (Date.now() - triagemLidaEm < (triagemExiste && ativo ? 9_000 : 55_000)) return;
+  triagemLidaEm = Date.now();
+  const r = await lerTriagem();
+  triagemExiste = r.existe;
+  if (!r.dados) return;
+  triagens = r.dados;
+  const prontas = triagensProntas(triagens);
+  if (!triagensVistas) { triagensVistas = new Set(prontas.map((i) => i.triagem.id)); return; }
+  for (const i of prontas) {
+    if (triagensVistas.has(i.triagem.id)) continue;
+    triagensVistas.add(i.triagem.id);
+    triagemNova = i;
+  }
+  if (triagemNova && reprise && !vivas.size) { reprise.cancelar(); reprise = null; vigiar(); }
 }
 
 // ---- Vigia: de 5 em 5 s, vê o que está rodando e decide entre ao vivo e reprise.
@@ -427,8 +493,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { vi
 setInterval(vigiar, INTERVALO_SALAS_MS);
 setInterval(lerFila, INTERVALO_SALAS_MS);
 setInterval(lerTop, INTERVALO_MONITOR_MS);
+setInterval(lerTriagens, 10_000);
 lerFila();
 lerTop();
+lerTriagens();
 setInterval(lerMonitor, INTERVALO_MONITOR_MS);
 vigiar();
 lerMonitor();

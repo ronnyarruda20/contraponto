@@ -94,3 +94,40 @@ export async function lerTriagem() {
     return { existe: true, dados: null };
   }
 }
+
+// As triagens prontas, da mais recente para a mais antiga, para a reprise da tela Ao vivo.
+export function triagensProntas(r) {
+  return (r?.ideias ?? [])
+    .filter((i) => i.triagem?.estado === 'pronta' && i.triagem.votos?.length)
+    .sort((a, b) => (Date.parse(b.triagem.feitaEm) || 0) - (Date.parse(a.triagem.feitaEm) || 0));
+}
+
+const notaDoVoto = (v) => (Number.isInteger(Number(v)) ? String(v) : Number(v).toFixed(1).replace('.', ','));
+
+// Uma triagem pronta contada como se fosse uma sala, para o palco: os 20 perfis viram as vozes (a cor é a
+// do grupo, e o papel é o nome do grupo, que é como a constelação os agrupa) e cada voto vira uma fala com o
+// veredito, a nota, a objeção e o que faria o perfil mudar de opinião. Perfil sem resposta não fala.
+export function roteiroDaTriagem(ideia, perfis, grupos) {
+  const t = ideia?.triagem;
+  if (!t || t.estado !== 'pronta' || !t.votos?.length) return null;
+  const grupoDe = new Map((grupos ?? []).map((g, i) => [g.chave, { nome: g.nome, i }]));
+  const membros = (perfis ?? []).map((p, i) => ({ id: i + 1, chave: p.chave, nome: p.nome, papel: grupoDe.get(p.grupo)?.nome ?? p.grupo, ordem: grupoDe.get(p.grupo)?.i ?? 0 }));
+  const porChave = new Map(membros.map((m) => [m.chave, m]));
+  const falas = [];
+  for (const v of t.votos) {
+    const m = porChave.get(v.perfil);
+    if (!m || !v.veredito) continue;
+    falas.push({
+      id: falas.length + 1, autorTipo: 'membro', salaMembroId: m.id, estado: 'ok', veredito: v.veredito,
+      autorNome: `${m.nome} · ${vereditoTexto(v.veredito)}` + (v.nota == null ? '' : ` · nota ${notaDoVoto(v.nota)}`),
+      texto: [v.objecao, v.mudaria ? 'Mudaria de opinião: ' + v.mudaria : ''].filter(Boolean).join('\n'),
+    });
+  }
+  if (!falas.length) return null;
+  const [rotulo, ...contagens] = marcaDaTriagem(t).texto.split(' · ');
+  const desfecho = rotulo.charAt(0).toUpperCase() + rotulo.slice(1) + (contagens.length ? ': ' + contagens.join(', ') : '') + '.';
+  return {
+    sala: { id: 'triagem-' + t.id, titulo: 'Segunda triagem · ' + ideia.titulo, criadaEm: t.feitaEm, membros },
+    falas, desfecho, media: t.media ?? null, link: '/acervo?ideia=' + Number(ideia.ideiaId),
+  };
+}

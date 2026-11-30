@@ -12,6 +12,9 @@ body.aovivo-corpo .topo { padding: 14px 28px; }
 .tela-cab { display: flex; gap: 12px; align-items: baseline; min-width: 0; }
 .tela-selo { flex: none; padding: 3px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: .1em; background: var(--vidro-forte); color: var(--mudo); }
 .tela.vivo .tela-selo { color: var(--escuro); background: #3EE6C4; font-weight: 500; }
+/* segunda triagem no palco: não é sala ao vivo nem reprise de sala, então tem selo próprio */
+.tela.triagem .tela-selo { color: var(--escuro); background: #FFB547; font-weight: 500; }
+.tela.triagem { border-color: rgba(255,181,71,.4); }
 .tela.vivo { border-color: rgba(62,230,196,.45); }
 .tela-titulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: clamp(15px, 1.4vw, 21px); }
 .tela-titulo:hover { text-decoration: underline; text-underline-offset: 4px; }

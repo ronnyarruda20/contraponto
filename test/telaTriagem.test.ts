@@ -3,7 +3,7 @@ import type { Sql } from '../src/db/conexao.js';
 import { appDeTeste } from './ajuda/app.js';
 import { bancoDeTeste } from './ajuda/banco.js';
 // @ts-expect-error módulo de navegador, sem tipos
-import { andamentoDaTriagem, contagemTexto, estadoDaTriagem, marcaDaTriagem, vereditoTexto, votosPorGrupo } from '../public/palco/triagem.js';
+import { andamentoDaTriagem, contagemTexto, estadoDaTriagem, marcaDaTriagem, roteiroDaTriagem, triagensProntas, vereditoTexto, votosPorGrupo } from '../public/palco/triagem.js';
 
 const pronta = { id: 3, estado: 'pronta', resultado: 'passou', media: 6.4, avancam: 9, ressalvas: 7, barram: 4, semResposta: 0 };
 const base = { ligada: false, corte: 50, gerando: false, pedidoManual: null, parado: false, ultimaFalha: null, perfis: [], grupos: [], ideias: [] };
@@ -102,6 +102,68 @@ describe('segunda triagem: textos da tela', () => {
     // ideia que nem está na lista (abaixo do corte, nunca triada)
     expect(andamentoDaTriagem(null, 99, base, false)).toBe('esperando');
     expect(andamentoDaTriagem(null, 99, base, true)).toBe('nao_atendido');
+  });
+});
+
+describe('segunda triagem no palco da tela Ao vivo', () => {
+  const grupos = [{ chave: 'compradores', nome: 'Quem compraria' }, { chave: 'contestam', nome: 'Quem contesta' }];
+  const perfis = [
+    { chave: 'dono', grupo: 'compradores', nome: 'Dono sem tempo' }, { chave: 'gerente', grupo: 'compradores', nome: 'Gerente' },
+    { chave: 'diabo', grupo: 'contestam', nome: 'Advogado do diabo' }, { chave: 'cetico', grupo: 'contestam', nome: 'Cético' },
+  ];
+  const ideia = {
+    ideiaId: 7, titulo: 'Extensão de margem real',
+    triagem: {
+      id: 3, estado: 'pronta', resultado: 'passou', feitaEm: '2026-11-30T00:05:54.000Z', media: 5.7, avancam: 1, ressalvas: 1, barram: 1, semResposta: 1,
+      votos: [
+        { perfil: 'dono', grupo: 'compradores', veredito: 'avanca', nota: 7, objecao: 'Só pago se instalar rápido.', mudaria: 'Teste grátis.' },
+        { perfil: 'gerente', grupo: 'compradores', veredito: 'ressalva', nota: 5.5, objecao: 'Já tenho isso no ERP.', mudaria: '' },
+        { perfil: 'diabo', grupo: 'contestam', veredito: 'barra', nota: 3, objecao: 'O nicho está saturado.', mudaria: 'Um diferencial fiscal.' },
+        { perfil: 'cetico', grupo: 'contestam', veredito: null, nota: null, objecao: null, mudaria: null },
+      ],
+    },
+  };
+
+  it('vira uma sala: os perfis são as vozes, coloridas e agrupadas pelo grupo, e cada voto é uma fala', () => {
+    const r = roteiroDaTriagem(ideia, perfis, grupos);
+    expect(r.sala).toMatchObject({ id: 'triagem-3', titulo: 'Segunda triagem · Extensão de margem real', criadaEm: '2026-11-30T00:05:54.000Z' });
+    expect(r.sala.membros.map((m: { id: number; nome: string; papel: string; ordem: number }) => [m.id, m.nome, m.papel, m.ordem])).toEqual([
+      [1, 'Dono sem tempo', 'Quem compraria', 0], [2, 'Gerente', 'Quem compraria', 0], [3, 'Advogado do diabo', 'Quem contesta', 1], [4, 'Cético', 'Quem contesta', 1],
+    ]);
+    // quem não respondeu não fala
+    expect(r.falas.map((f: { salaMembroId: number }) => f.salaMembroId)).toEqual([1, 2, 3]);
+    expect(r.falas[0]).toMatchObject({ autorTipo: 'membro', estado: 'ok', autorNome: 'Dono sem tempo · avança · nota 7', texto: 'Só pago se instalar rápido.\nMudaria de opinião: Teste grátis.' });
+    expect(r.falas[1]).toMatchObject({ autorNome: 'Gerente · ressalva · nota 5,5', texto: 'Já tenho isso no ERP.' });
+    expect(r.falas[2].autorNome).toBe('Advogado do diabo · barra · nota 3');
+    expect(r.desfecho).toBe('Passou: 1 avança, 1 ressalva, 1 barra.');
+    expect(r.media).toBe(5.7);
+    expect(r.link).toBe('/acervo?ideia=7');
+  });
+
+  it('desfecho com ressalvas e de barrada', () => {
+    const com = (t: object) => roteiroDaTriagem({ ...ideia, triagem: { ...ideia.triagem, ...t } }, perfis, grupos).desfecho;
+    expect(com({ avancam: 1, ressalvas: 18, barram: 1, semResposta: 0 })).toBe('Passou com ressalvas: 1 avança, 18 ressalvas, 1 barra.');
+    expect(com({ resultado: 'barrada', avancam: 8, ressalvas: 6, barram: 6, semResposta: 0 })).toBe('Barrada: 6 barram.');
+  });
+
+  it('sem triagem pronta, sem votos ou sem ninguém que respondeu, não há o que mostrar', () => {
+    expect(roteiroDaTriagem(null, perfis, grupos)).toBeNull();
+    expect(roteiroDaTriagem({ ...ideia, triagem: null }, perfis, grupos)).toBeNull();
+    expect(roteiroDaTriagem({ ...ideia, triagem: { ...ideia.triagem, estado: 'gerando', votos: [] } }, perfis, grupos)).toBeNull();
+    expect(roteiroDaTriagem({ ...ideia, triagem: { ...ideia.triagem, votos: [ideia.triagem.votos[3]] } }, perfis, grupos)).toBeNull();
+    // perfil que não está na lista é ignorado, em vez de quebrar
+    expect(roteiroDaTriagem({ ...ideia, triagem: { ...ideia.triagem, votos: [{ perfil: 'fantasma', veredito: 'barra', nota: 1, objecao: 'x', mudaria: '' }] } }, perfis, grupos)).toBeNull();
+  });
+
+  it('triagens prontas: só as prontas e com votos, da mais recente para a mais antiga', () => {
+    const r = { ideias: [
+      { ideiaId: 1, triagem: { id: 1, estado: 'pronta', feitaEm: '2026-11-29T10:00:00Z', votos: [{}] } },
+      { ideiaId: 2, triagem: null }, { ideiaId: 3, triagem: { id: 3, estado: 'gerando', votos: [] } },
+      { ideiaId: 4, triagem: { id: 4, estado: 'pronta', feitaEm: '2026-11-30T10:00:00Z', votos: [{}] } },
+      { ideiaId: 5, triagem: { id: 5, estado: 'falhou', votos: [] } },
+    ] };
+    expect(triagensProntas(r).map((i: { ideiaId: number }) => i.ideiaId)).toEqual([4, 1]);
+    expect(triagensProntas(null)).toEqual([]);
   });
 });
 
