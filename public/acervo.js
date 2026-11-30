@@ -404,6 +404,12 @@ function desenharTriagemNoPainel() {
     b.onclick = () => pedirTriagem(id);
     blocos.push(b);
   }
+  if (t?.estado === 'pronta') {
+    // Abre a tela Ao vivo com os 20 perfis desta ideia em cena, na frente da reprise.
+    const a = el('a', 'botao-fantasma', 'Ver no palco');
+    a.href = '/ao-vivo?triagem=' + id;
+    blocos.push(a);
+  }
   if (avisoTriagem?.ideiaId === id) blocos.push(el('p', 'erro', avisoTriagem.texto));
   else if (andando && t?.estado !== 'gerando') blocos.push(el('p', 'mono mudo', 'pedido feito' + (triagem.motivoEspera ? ' · esperando: ' + triagem.motivoEspera : ': sai quando a rodada, a fila e o ranking pararem')));
 

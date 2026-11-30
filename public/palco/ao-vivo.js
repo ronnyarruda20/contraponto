@@ -260,7 +260,7 @@ async function tocarTriagem(ideia, ctl, nova) {
   const rot = roteiroDaTriagem(ideia, triagens?.perfis, triagens?.grupos);
   if (!rot || ctl.cancelada) return;
   ctl.tela = criarTela(rot.sala, 'reprise', {
-    selo: nova ? 'segunda triagem · acabou de sair' : 'segunda triagem de ' + dataCurta(rot.sala.criadaEm),
+    selo: nova === 'pedida' ? 'segunda triagem · a pedido' : nova ? 'segunda triagem · acabou de sair' : 'segunda triagem de ' + dataCurta(rot.sala.criadaEm),
     link: rot.link, disposicao: 'constelacao', classe: 'triagem', aceso: true,
   });
   await tocarFalas(ctl, rot.falas);
@@ -274,10 +274,10 @@ async function tocarTriagem(ideia, ctl, nova) {
 // A reprise alterna uma sala gravada e uma triagem pronta. Triagem que acabou de sair passa na frente.
 async function tocarReprises(ctl) {
   while (!ctl.cancelada) {
-    if (triagemNova) {
-      const ideia = triagemNova;
-      triagemNova = null;
-      try { await tocarTriagem(ideia, ctl, true); } catch { await ctl.dormir(5_000); }
+    if (triagemPedida || triagemNova) {
+      const pedida = !!triagemPedida, ideia = triagemPedida ?? triagemNova;
+      if (pedida) triagemPedida = null; else triagemNova = null;
+      try { await tocarTriagem(ideia, ctl, pedida ? 'pedida' : true); } catch { await ctl.dormir(5_000); }
       continue;
     }
     // As triagens são lidas de novo a cada volta do laço: a primeira leitura da rota chega depois de a
@@ -287,10 +287,10 @@ async function tocarReprises(ctl) {
     if (!gravadas.length && !prontasAgora().length) { await ctl.dormir(10_000); continue; }
     for (let k = 0; k < Math.max(gravadas.length, prontasAgora().length); k++) {
       if (ctl.cancelada) return;
-      if (triagemNova) break;
+      if (triagemNova || triagemPedida) break;
       if (gravadas[k] != null) try { await tocarSala(gravadas[k], ctl); } catch { await ctl.dormir(5_000); }
       if (ctl.cancelada) return;
-      if (triagemNova) break;
+      if (triagemNova || triagemPedida) break;
       const triada = prontasAgora()[k];
       if (triada) try { await tocarTriagem(triada, ctl, false); } catch { await ctl.dormir(5_000); }
     }
@@ -300,6 +300,11 @@ async function tocarReprises(ctl) {
 // De tempos em tempos, lê as triagens. A que ficar pronta com a tela aberta entra na frente da reprise
 // (se nada estiver ao vivo). Enquanto a rota não existir (404), a reprise segue só com as salas.
 let triagens = null, triagensVistas = null, triagemNova = null, triagemLidaEm = 0, triagemExiste = true;
+// "Ver no palco" (botão do Acervo): /ao-vivo?triagem=<ideia> põe a triagem dessa ideia na frente da reprise, uma vez.
+// O parâmetro sai do endereço para recarregar a página não repetir o pedido.
+let palcoPedido = Number(new URLSearchParams(location.search).get('triagem')), triagemPedida = null;
+if (!Number.isInteger(palcoPedido) || palcoPedido <= 0) palcoPedido = null;
+else history.replaceState(null, '', location.pathname);
 async function lerTriagens() {
   if (document.hidden) return;
   const ativo = triagens?.gerando || triagens?.pedidoManual != null;
@@ -310,13 +315,18 @@ async function lerTriagens() {
   if (!r.dados) return;
   triagens = r.dados;
   const prontas = triagensProntas(triagens);
-  if (!triagensVistas) { triagensVistas = new Set(prontas.map((i) => i.triagem.id)); return; }
-  for (const i of prontas) {
+  if (palcoPedido != null) {
+    triagemPedida = prontas.find((i) => i.ideiaId === palcoPedido) ?? null;
+    palcoPedido = null;
+  }
+  const primeira = !triagensVistas;
+  if (primeira) triagensVistas = new Set(prontas.map((i) => i.triagem.id));
+  else for (const i of prontas) {
     if (triagensVistas.has(i.triagem.id)) continue;
     triagensVistas.add(i.triagem.id);
     triagemNova = i;
   }
-  if (triagemNova && reprise && !vivas.size) { reprise.cancelar(); reprise = null; vigiar(); }
+  if ((triagemNova || triagemPedida) && reprise && !vivas.size) { reprise.cancelar(); reprise = null; vigiar(); }
 }
 
 // ---- Vigia: de 5 em 5 s, vê o que está rodando e decide entre ao vivo e reprise.
