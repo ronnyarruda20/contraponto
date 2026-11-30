@@ -406,7 +406,8 @@ function desenharTriagemNoPainel() {
 
   for (const g of votosPorGrupo(t?.estado === 'pronta' ? t : null, triagem.grupos, triagem.perfis)) {
     const d = el('details', 'tr-grupo');
-    d.open = g.votos.some((v) => v.veredito === 'barra');
+    // Todos os grupos nascem abertos: as opiniões são o que o dono veio ler. Quem fechar um, ele fica fechado.
+    d.open = true;
     const s = el('summary');
     s.append(el('span', null, g.nome), el('span', 'mono mudo', contagemTexto(g.contagem)));
     d.append(s, ...g.votos.map(votoDaTriagem));
